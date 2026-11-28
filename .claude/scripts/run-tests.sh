@@ -2550,34 +2550,60 @@ else
 
   # The OpenCode plugin holds the same rule in JavaScript, so the same eight
   # spellings are put to its read hook. It is an ES module in a .js file with no
-  # package.json beside it, so it is copied to .mjs to be imported.
+  # package.json beside it, so it is copied to .mjs to be imported. One default
+  # export serves both OpenCode plugin APIs (1.9.0): V1 calls its server(), V2
+  # its setup(); this driver holds server()'s hook, the V2 driver below setup()'s.
+  # A call counts as denied only when it throws the plugin's own message, so a
+  # hook that crashes is not read as a hook that refused.
   if command -v node >/dev/null 2>&1; then
     mkdir -p "$TMP/oc"
     cp "$ROOT/.claude/adapters/opencode/vault.js" "$TMP/oc/vault.mjs"
     cat > "$TMP/oc/driver.mjs" <<'OC_DRIVER_EOF'
 import { pathToFileURL } from "node:url"
 const [file] = process.argv.slice(2)
-const mod = await import(pathToFileURL(file).href)
-const hooks = await mod.VaultPlugin({ $: null, worktree: "/v", directory: "/v" })
+const DENIED = "vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md"
+let hooks
+try {
+  const mod = await import(pathToFileURL(file).href)
+  hooks = await mod.default.server({ $: null, worktree: "/v", directory: "/v" })
+} catch (e) {
+  process.stdout.write(`bad plugin: ${String(e && e.message ? e.message : e).split("\n")[0]}\n`)
+}
 const cases = [
   [".env ", true], [".env.", true], ["secrets./x", true], [".env::$DATA", true],
   ["secrets::$INDEX_ALLOCATION/x", true], ["Secrets\\k", true], [".envrc", false], ["notes/secrets.md", false],
   ["C:.env", true], ["C:secrets\\k", true], ["ENV~1", true], ["ENV~1.LOC", true], ["C:notes.md", false],
   ["EN1A2B~1", true],
 ]
-for (const [path, deny] of cases) {
-  let denied = false
-  try { await hooks["tool.execute.before"]({ tool: "read", callID: "c" }, { args: { filePath: path } }) } catch { denied = true }
-  process.stdout.write(`${denied === deny ? "ok" : "bad"} ${JSON.stringify(path)} ${deny ? "denied" : "allowed"}\n`)
+for (const [path, deny] of hooks ? cases : []) {
+  let got = "allowed"
+  try { await hooks["tool.execute.before"]({ tool: "read", callID: "c" }, { args: { filePath: path } }) } catch (e) {
+    const msg = String(e && e.message ? e.message : e)
+    got = msg === DENIED ? "denied" : `threw ${JSON.stringify(msg.split("\n")[0])}`
+  }
+  const want = deny ? "denied" : "allowed"
+  process.stdout.write(`${got === want ? "ok" : "bad"} ${JSON.stringify(path)} ${want}${got === want ? "" : `, got ${got}`}\n`)
 }
 OC_DRIVER_EOF
     oc_out="$(node "$TMP/oc/driver.mjs" "$TMP/oc/vault.mjs" 2>&1)"
     oc_ok="$(printf '%s\n' "$oc_out" | grep -c '^ok ')"
     ran c10-opencode-normalised
     if [ "$oc_ok" = 14 ] && ! printf '%s\n' "$oc_out" | grep -q '^bad '; then
-      ok "C10: the OpenCode plugin (V1 plugin API) answers all fourteen spellings as the bash guard does: eleven denied, three allowed"
+      ok "C10: the OpenCode plugin's V1 hook answers all fourteen spellings as the bash guard does: eleven denied with the plugin's message, three allowed"
     else
-      bad "C10: the OpenCode plugin's secrets rule (V1 plugin API) -- $(printf '%s' "$oc_out" | tr '\n' '|' | cut -c1-400)"
+      bad "C10: the OpenCode plugin's secrets rule (V1 hook) -- $(printf '%s' "$oc_out" | tr '\n' '|' | cut -c1-400)"
+    fi
+
+    # The guide's H2 check tells a user which message a refused read shows. It
+    # quotes the start of the plugin's message, so that quote must still be in
+    # the guide and must still begin the message both drivers expect.
+    oc_denied='vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md'
+    oc_span='vault: reading .env, .env.* and secrets/ is denied'
+    if grep -qF "\`$oc_span\`" "$ROOT/docs/harnesses/opencode.md" && [ "${oc_denied#"$oc_span"}" != "$oc_denied" ] \
+       && grep -qF "\"$oc_denied\"" "$ROOT/.claude/adapters/opencode/vault.js"; then
+      ok "the OpenCode guide's H2 check quotes the start of the message the plugin throws"
+    else
+      bad "the OpenCode guide's H2 check no longer quotes \`$oc_span\` on one line, or the plugin no longer throws \"$oc_denied\""
     fi
 
     # The plugin's other two handlers (1.7.8). tool.execute.after lints what a
@@ -2586,8 +2612,8 @@ OC_DRIVER_EOF
     # records each call: the command's literal text, its values, its folder,
     # and that it was made quiet, made not to throw and awaited. A renamed
     # handler, script or event type leaves an after-bad line naming the case,
-    # never a driver that stopped early. The plugin is written for OpenCode's
-    # V1 plugin API (docs/harnesses/opencode.md).
+    # never a driver that stopped early. These are the V1 hooks server()
+    # returns; the V2 driver below holds setup()'s (docs/harnesses/opencode.md).
     cat > "$TMP/oc/after.mjs" <<'OC_AFTER_EOF'
 import { pathToFileURL } from "node:url"
 const [file] = process.argv.slice(2)
@@ -2610,8 +2636,8 @@ function $(strings, ...values) {
 let hooks, loadFailed = ""
 try {
   const mod = await import(pathToFileURL(file).href)
-  hooks = await mod.VaultPlugin({ $, worktree: "/v", directory: "/d" })
-  if (!hooks || typeof hooks !== "object") throw new Error(`VaultPlugin returned ${JSON.stringify(hooks)}`)
+  hooks = await mod.default.server({ $, worktree: "/v", directory: "/d" })
+  if (!hooks || typeof hooks !== "object") throw new Error(`server() returned ${JSON.stringify(hooks)}`)
 } catch (e) {
   loadFailed = String(e && e.message ? e.message : e).split("\n")[0]
 }
@@ -2674,13 +2700,290 @@ OC_AFTER_EOF
     if printf '%s\n' "$oc_after_out" | grep -qx 'cases 8' && [ "$oc_after_n" = 8 ] \
        && ! printf '%s\n' "$oc_after_out" | grep -q '^after-bad ' \
        && [ -f "$ROOT/.claude/hooks/vault-lint.sh" ] && [ -f "$ROOT/.claude/hooks/postcompact-wrap-up.sh" ]; then
-      ok "the OpenCode plugin (V1 plugin API) lints what a write, an edit and an apply_patch wrote, lints nothing for a read, a bash call or an unmatched call, and records a session.compacted event and no other, each through an awaited, quiet, non-throwing \$ call naming a hook that exists"
+      ok "the OpenCode plugin's V1 hooks lint what a write, an edit and an apply_patch wrote, lint nothing for a read, a bash call or an unmatched call, and record a session.compacted event and no other, each through an awaited, quiet, non-throwing \$ call naming a hook that exists"
     else
-      bad "the OpenCode plugin's after-hook or compaction handler (V1 plugin API) -- $(printf '%s' "$oc_after_out" | tr '\n' '|' | cut -c1-600)"
+      bad "the OpenCode plugin's V1 after-hook or compaction handler -- $(printf '%s' "$oc_after_out" | tr '\n' '|' | cut -c1-600)"
+    fi
+
+    # The plugin's shape (1.9.0). V1 calls the default export's server() and
+    # V2 its setup(), so the file must export that one object and nothing else:
+    # a second plugin function among its exports is one a V1 loader could also
+    # run, and every hook would then run twice.
+    cat > "$TMP/oc/shape.mjs" <<'OC_SHAPE_EOF'
+import { pathToFileURL } from "node:url"
+const [file] = process.argv.slice(2)
+const out = (s) => process.stdout.write(s + "\n")
+try {
+  const mod = await import(pathToFileURL(file).href)
+  const keys = Object.keys(mod).sort()
+  out(JSON.stringify(keys) === '["default"]' ? "shape-ok module" : `shape-bad module exports ${JSON.stringify(keys)}, not default alone`)
+  const d = mod.default
+  const dk = d && typeof d === "object" ? Object.keys(d).sort() : null
+  out(JSON.stringify(dk) === '["id","server","setup"]' ? "shape-ok keys" : `shape-bad the default export has ${JSON.stringify(dk)}, not id, server and setup`)
+  out(d && d.id === "claude-memory-vault" ? "shape-ok id" : `shape-bad id ${JSON.stringify(d && d.id)}`)
+  out(d && typeof d.setup === "function" ? "shape-ok setup" : `shape-bad setup is ${typeof (d && d.setup)}`)
+  out(d && typeof d.server === "function" ? "shape-ok server" : `shape-bad server is ${typeof (d && d.server)}`)
+} catch (e) {
+  out(`shape-bad plugin: ${String(e && e.message ? e.message : e).split("\n")[0]}`)
+}
+OC_SHAPE_EOF
+    oc_shape_out="$(node "$TMP/oc/shape.mjs" "$TMP/oc/vault.mjs" 2>&1)"
+    oc_shape_n="$(printf '%s\n' "$oc_shape_out" | awk '/^shape-ok / { n++ } END { print n + 0 }')"
+    ran opencode-plugin-shape
+    if [ "$oc_shape_n" = 5 ] && ! printf '%s\n' "$oc_shape_out" | grep -q '^shape-bad '; then
+      ok "the OpenCode plugin exports one object, id claude-memory-vault, with a V1 server() and a V2 setup(), and nothing else"
+    else
+      bad "the OpenCode plugin's shape -- $(printf '%s\n' "$oc_shape_out" | grep -v '^shape-ok ' | tr '\n' '|' | cut -c1-400)"
+    fi
+
+    # The V2 read guard (1.9.0): setup() registers execute.before on a stand-in
+    # ctx, and the fourteen spellings go through it as through the V1 hook.
+    cat > "$TMP/oc/v2read.mjs" <<'OC_V2READ_EOF'
+import { pathToFileURL } from "node:url"
+const [file] = process.argv.slice(2)
+const DENIED = "vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md"
+const out = (s) => process.stdout.write(s + "\n")
+const deadline = setTimeout(() => process.stdout.write("bad deadline: the driver did not finish\n", () => process.exit(0)), 60000)
+deadline.unref()
+async function race(promise, ms, what) {
+  let t
+  const timer = new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`timed out: ${what}`)), ms) })
+  try { return await Promise.race([promise, timer]) } finally { clearTimeout(t) }
+}
+const registered = {}
+let signal = null
+const ctx = {
+  location: { directory: "/d", project: { directory: "/v" } },
+  tool: { hook: async (name, cb) => { registered[name] = cb; return { dispose() {} } } },
+  event: {
+    subscribe(opts) {
+      signal = opts && opts.signal
+      return { async *[Symbol.asyncIterator]() {
+        await new Promise((resolve) => { if (!signal || signal.aborted) resolve(); else signal.addEventListener("abort", resolve) })
+      } }
+    },
+  },
+}
+let cleanup = null, before = null
+try {
+  const mod = await import(pathToFileURL(file).href)
+  cleanup = await race(Promise.resolve(mod.default.setup(ctx)), 10000, "setup")
+  before = registered["execute.before"]
+  if (typeof before !== "function") throw new Error("setup registered no execute.before hook")
+} catch (e) {
+  out(`bad setup: ${String(e && e.message ? e.message : e).split("\n")[0]}`)
+}
+const cases = [
+  [".env ", true], [".env.", true], ["secrets./x", true], [".env::$DATA", true],
+  ["secrets::$INDEX_ALLOCATION/x", true], ["Secrets\\k", true], [".envrc", false], ["notes/secrets.md", false],
+  ["C:.env", true], ["C:secrets\\k", true], ["ENV~1", true], ["ENV~1.LOC", true], ["C:notes.md", false],
+  ["EN1A2B~1", true],
+].map(([p, deny]) => ["read", p, deny])
+cases.push(["write", ".env", false])
+for (const [tool, path, deny] of before ? cases : []) {
+  let got = "allowed"
+  try {
+    await race(Promise.resolve(before({ tool, id: "c", sessionID: "s", agent: "a", messageID: "m", codemode: false, input: { filePath: path } })), 5000, path)
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e)
+    got = msg === DENIED ? "denied" : `threw ${JSON.stringify(msg.split("\n")[0])}`
+  }
+  const want = deny ? "denied" : "allowed"
+  out(`${got === want ? "ok" : "bad"} ${tool} ${JSON.stringify(path)} ${want}${got === want ? "" : `, got ${got}`}`)
+}
+if (typeof cleanup === "function") cleanup()
+OC_V2READ_EOF
+    oc_v2r_out="$(node "$TMP/oc/v2read.mjs" "$TMP/oc/vault.mjs" 2>&1)"
+    oc_v2r_ok="$(printf '%s\n' "$oc_v2r_out" | awk '/^ok / { n++ } END { print n + 0 }')"
+    ran c10-opencode-v2-normalised
+    if [ "$oc_v2r_ok" = 15 ] && ! printf '%s\n' "$oc_v2r_out" | grep -q '^bad '; then
+      ok "C10: the OpenCode plugin's V2 hook answers all fourteen spellings as the bash guard does, eleven denied with the plugin's message and three allowed, and leaves a write alone"
+    else
+      bad "C10: the OpenCode plugin's secrets rule (V2 hook) -- $(printf '%s' "$oc_v2r_out" | tr '\n' '|' | cut -c1-400)"
+    fi
+
+    # The V2 after-hook and compaction stub (1.9.0). V2 has no $, so the plugin
+    # spawns bash itself; this driver lets it, into a fixture whose stub hooks
+    # append one line each to lint.rec or stub.rec. Three folders: root/ (the
+    # project directory, the right root), loc/ (the location directory, whose
+    # stubs say WRONG-ROOT, so a plugin that ran from there is named), and solo/
+    # (a second setup() with no project, which must fall back to its location).
+    # A marker file, not a printed path, proves the folder a hook ran in.
+    # Lint lines are read the moment a hook returns; compaction events are held
+    # back until the tool cases are done, then six come in order with the
+    # negatives before a sentinel, so no "nothing written" passes by waiting.
+    cat > "$TMP/oc/v2after.mjs" <<'OC_V2AFTER_EOF'
+import { pathToFileURL } from "node:url"
+import fs from "node:fs"
+import path from "node:path"
+const [file, fixture] = process.argv.slice(2)
+const COMPACTED = "session.compaction.ended"
+const out = (s) => process.stdout.write(s + "\n")
+const deadline = setTimeout(() => process.stdout.write("v2-bad deadline: the driver did not finish\n", () => process.exit(0)), 90000)
+deadline.unref()
+async function race(promise, ms, what) {
+  let t
+  const timer = new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`timed out: ${what}`)), ms) })
+  try { return await Promise.race([promise, timer]) } finally { clearTimeout(t) }
+}
+const why = (e) => String(e && e.message ? e.message : e).split("\n")[0]
+const recDir = path.join(fixture, "rec")
+const rootDir = path.join(fixture, "root"), locDir = path.join(fixture, "loc"), soloDir = path.join(fixture, "solo")
+fs.mkdirSync(recDir, { recursive: true })
+for (const [dir, label, marker] of [[rootDir, "root", true], [locDir, "WRONG-ROOT", false], [soloDir, "solo", true]]) {
+  fs.mkdirSync(path.join(dir, ".claude", "hooks"), { recursive: true })
+  if (marker) fs.writeFileSync(path.join(dir, ".ocv2-root"), "")
+  const head = `#!/usr/bin/env bash\nif [ -f ./.ocv2-root ]; then cwd=ok; else cwd=WRONG; fi\n`
+  fs.writeFileSync(path.join(dir, ".claude", "hooks", "vault-lint.sh"),
+    head + `args=""; for a in "$@"; do args="$args\${args:+|}$a"; done\nprintf '%s\\tlint\\t%s\\tcwd=%s\\n' "${label}" "$args" "$cwd" >> "$OCV2_REC/lint.rec"\n`)
+  fs.writeFileSync(path.join(dir, ".claude", "hooks", "postcompact-wrap-up.sh"),
+    head + `input="$(cat)"\nprintf '%s\\tstub\\t%s\\tcwd=%s\\n' "${label}" "$input" "$cwd" >> "$OCV2_REC/stub.rec"\n`)
+}
+// deaf/: a stub that records and exits without reading its stdin, so a large
+// payload meets a closed pipe. The plugin must survive that write failing.
+const deafDir = path.join(fixture, "deaf")
+fs.mkdirSync(path.join(deafDir, ".claude", "hooks"), { recursive: true })
+fs.writeFileSync(path.join(deafDir, ".claude", "hooks", "postcompact-wrap-up.sh"),
+  `#!/usr/bin/env bash\nprintf 'deaf\\n' >> "$OCV2_REC/deaf.rec"\nexit 0\n`)
+process.env.OCV2_REC = recDir
+const lintRec = path.join(recDir, "lint.rec"), stubRec = path.join(recDir, "stub.rec"), deafRec = path.join(recDir, "deaf.rec")
+const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter(Boolean) : [])
+const never = (signal) => new Promise((resolve) => { if (!signal || signal.aborted) resolve(); else signal.addEventListener("abort", resolve) })
+
+let gateOpen
+const gate = new Promise((resolve) => { gateOpen = resolve })
+let subOpts = null
+const here = locDir
+const fold = process.platform === "win32" || process.platform === "darwin"
+const boom = Object.defineProperty({ type: COMPACTED }, "data", { enumerable: true, get() { throw new Error("ocv2-boom") } })
+const events = [
+  { type: "session.idle", data: { sessionID: "s1" } },
+  { type: COMPACTED, location: { directory: path.join(fixture, "elsewhere") }, data: { sessionID: "s2", reason: "auto" } },
+  boom,
+  { type: COMPACTED },
+  { type: COMPACTED, location: { directory: (fold ? here.toUpperCase() : here) + path.sep }, data: { sessionID: "s5", reason: "manual" } },
+  { type: COMPACTED, data: { sessionID: "s-last", reason: "auto" } },
+]
+const hooks1 = {}, hooks2 = {}
+let solo = null
+const ctx1 = {
+  location: { directory: here, project: { directory: rootDir } },
+  tool: { hook: async (name, cb) => { hooks1[name] = cb; return { dispose() {} } } },
+  event: { subscribe(opts) {
+    subOpts = opts
+    return { async *[Symbol.asyncIterator]() { await gate; for (const e of events) yield e; await never(opts && opts.signal) } }
+  } },
+}
+const ctx2 = {
+  location: { directory: soloDir },
+  tool: { hook: async (name, cb) => { hooks2[name] = cb; return { dispose() {} } } },
+  event: { subscribe(opts) { solo = opts; return { async *[Symbol.asyncIterator]() { await never(opts && opts.signal) } } } },
+}
+let deafOpen
+const deafGate = new Promise((resolve) => { deafOpen = resolve })
+let deafSub = null
+const ctx3 = {
+  location: { directory: deafDir, project: { directory: deafDir } },
+  tool: { hook: async () => ({ dispose() {} }) },
+  event: { subscribe(opts) {
+    deafSub = opts
+    return { async *[Symbol.asyncIterator]() {
+      await deafGate
+      yield { type: COMPACTED, data: { sessionID: "x".repeat(2 * 1024 * 1024), reason: "auto" } }
+      yield { type: COMPACTED, data: { sessionID: "after", reason: "auto" } }
+      await never(opts && opts.signal)
+    } }
+  } },
+}
+const tev = (tool, input, extra = {}) => ({ tool, id: `c-${tool}`, sessionID: "s", agent: "a", messageID: "m", codemode: false, input, status: "completed", result: {}, ...extra })
+const patch = "*** Begin Patch\n*** Add File: a.md\n+x\n*** Update File: b.md\r\n@@\n-y\n+z\n*** Move to: c.md\n*** End Patch\n"
+const lint = (label, args) => `${label}\tlint\t${args.join("|")}\tcwd=ok`
+const stub = (json) => `root\tstub\t${json}\tcwd=ok`
+const same = (got, want) => (JSON.stringify(got) === JSON.stringify(want) ? "" : `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+
+let cleanup1 = null, cleanup2 = null, cleanup3 = null, loadFailed = ""
+try {
+  const mod = await import(pathToFileURL(file).href)
+  cleanup1 = await race(Promise.resolve(mod.default.setup(ctx1)), 10000, "setup")
+  cleanup2 = await race(Promise.resolve(mod.default.setup(ctx2)), 10000, "setup with no project")
+  cleanup3 = await race(Promise.resolve(mod.default.setup(ctx3)), 10000, "setup for the deaf stub")
+  for (const k of ["execute.before", "execute.after"]) if (typeof hooks1[k] !== "function") throw new Error(`setup registered no ${k} hook`)
+} catch (e) { loadFailed = why(e) }
+
+const toolCase = (hooks, ev, want) => async () => {
+  fs.writeFileSync(lintRec, "")
+  await race(Promise.resolve(hooks["execute.after"](ev)), 10000, ev.tool)
+  return same(lines(lintRec), want)
+}
+const cases = [
+  ["write", toolCase(hooks1, tev("write", { filePath: "/v/10-daily/x.md" }), [lint("root", ["--", "/v/10-daily/x.md"])])],
+  ["edit", toolCase(hooks1, tev("edit", { filePath: "n.md" }), [lint("root", ["--", "n.md"])])],
+  ["apply_patch", toolCase(hooks1, tev("apply_patch", { patchText: patch }), [lint("root", ["--", "a.md", "b.md", "c.md"])])],
+  ["read", toolCase(hooks1, tev("read", { filePath: "n.md" }), [])],
+  ["bash", toolCase(hooks1, tev("bash", { command: "ls" }), [])],
+  ["write-error", toolCase(hooks1, tev("write", { filePath: "e.md" }, { status: "error", error: { message: "x" }, result: undefined }), [lint("root", ["--", "e.md"])])],
+  ["no-project-write", async () => {
+    if (typeof hooks2["execute.after"] !== "function") return "the second setup registered no execute.after hook"
+    return toolCase(hooks2, tev("write", { filePath: "s.md" }), [lint("solo", ["--", "s.md"])])()
+  }],
+  ["no-project-cleanup", async () => {
+    if (typeof cleanup2 !== "function") return `the second setup returned ${typeof cleanup2}, not a cleanup function`
+    cleanup2()
+    return solo && solo.signal && solo.signal.aborted ? "" : "the second setup's subscription was not aborted by its cleanup"
+  }],
+  ["compactions", async () => {
+    fs.writeFileSync(stubRec, "")
+    gateOpen()
+    for (let i = 0; i < 200 && !lines(stubRec).some((l) => l.includes('"s-last"')); i++) await new Promise((r) => setTimeout(r, 50))
+    return same(lines(stubRec), [stub('{"session_id":"","trigger":"auto"}'), stub('{"session_id":"s5","trigger":"manual"}'), stub('{"session_id":"s-last","trigger":"auto"}')])
+  }],
+  ["subscribe-types", async () => {
+    if (!subOpts) return "setup never subscribed"
+    if (!(subOpts.signal instanceof AbortSignal)) return "setup subscribed with no abort signal"
+    return same(subOpts.types, [COMPACTED])
+  }],
+  ["cleanup", async () => {
+    if (typeof cleanup1 !== "function") return `setup returned ${typeof cleanup1}, not a cleanup function`
+    cleanup1()
+    return subOpts && subOpts.signal && subOpts.signal.aborted ? "" : "cleanup did not abort the subscription"
+  }],
+  // A write to a stub's closed stdin fails asynchronously; with no listener on
+  // that error the process dies here, and the count line below never prints.
+  ["deaf-stub", async () => {
+    fs.writeFileSync(deafRec, "")
+    deafOpen()
+    for (let i = 0; i < 200 && lines(deafRec).length < 2; i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 500))
+    if (typeof cleanup3 === "function") cleanup3()
+    return same(lines(deafRec), ["deaf", "deaf"])
+  }],
+]
+if (loadFailed) out(`v2-bad plugin: ${loadFailed}`)
+for (const [name, run] of loadFailed ? [] : cases) {
+  let w = ""
+  try { w = await race(run(), 20000, name) } catch (e) { w = `threw ${why(e)}` }
+  out(w ? `v2-bad ${name}: ${w}` : `v2-ok ${name}`)
+}
+// A stub a broken plugin left waiting on its stdin would keep this process
+// alive; exiting closes that pipe, so the stub reads EOF and ends too.
+process.stdout.write(`cases ${cases.length}\n`, () => process.exit(0))
+OC_V2AFTER_EOF
+    oc_v2a_out="$(node "$TMP/oc/v2after.mjs" "$TMP/oc/vault.mjs" "$TMP/ocv2" 2>&1)"
+    oc_v2a_n="$(printf '%s\n' "$oc_v2a_out" | awk '/^v2-ok / { n++ } END { print n + 0 }')"
+    ran opencode-v2-after-hook
+    if printf '%s\n' "$oc_v2a_out" | grep -qx 'cases 12' && [ "$oc_v2a_n" = 12 ] \
+       && ! printf '%s\n' "$oc_v2a_out" | grep -q '^v2-bad ' \
+       && [ -f "$ROOT/.claude/hooks/vault-lint.sh" ] && [ -f "$ROOT/.claude/hooks/postcompact-wrap-up.sh" ]; then
+      ok "the OpenCode plugin's V2 hooks lint what a write, an edit and an apply_patch wrote, a failed write too, from the project directory or, with no project, the location; lint nothing for a read or a bash call; record session.compaction.ended events for this location only, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
+    else
+      bad "the OpenCode plugin's V2 after-hook or compaction stub -- $(printf '%s\n' "$oc_v2a_out" | grep -v '^v2-ok ' | tr '\n' '|' | cut -c1-700)"
     fi
   else
     skip c10-opencode-normalised "the OpenCode plugin's secrets rule: node is not installed"
     skip opencode-plugin-after-hook "the OpenCode plugin's after-hook and compaction handler: node is not installed"
+    skip opencode-plugin-shape "the OpenCode plugin's shape: node is not installed"
+    skip c10-opencode-v2-normalised "the OpenCode plugin's V2 secrets rule: node is not installed"
+    skip opencode-v2-after-hook "the OpenCode plugin's V2 after-hook and compaction stub: node is not installed"
   fi
 
   for branch in jq no-jq; do
@@ -2904,8 +3207,8 @@ fi
 #            string or as an array element; value: a scalar; toml: a TOML flag
 #            that fails only when set to anything but the target (absent is
 #            the harness's default, hooks on for Codex); adapter: a name
-#            the OpenCode plugin uses, pinned only (its driver in the read-guard
-#            section holds it)
+#            the OpenCode plugin uses, pinned only (its V1 and V2 drivers in
+#            the read-guard section hold it)
 #   config   the file, from the vault root
 #   key      the event, or a dotted key
 #   matcher  the entry's matcher, or - for an entry with no matcher key
@@ -2946,6 +3249,9 @@ list     opencode.json                      instructions     -                  
 adapter  .claude/adapters/opencode/vault.js tool.execute.before -                -                              -                       opencode.md    https://opencode.ai/docs/build/plugins/migrate-v1
 adapter  .claude/adapters/opencode/vault.js tool.execute.after -                 -                              -                       opencode.md    https://opencode.ai/docs/build/plugins/migrate-v1
 adapter  .claude/adapters/opencode/vault.js event            -                   -                              -                       opencode.md    https://opencode.ai/docs/build/plugins/migrate-v1
+adapter  .claude/adapters/opencode/vault.js execute.before   -                   -                              -                       opencode.md    https://opencode.ai/docs/build/plugins/server
+adapter  .claude/adapters/opencode/vault.js execute.after    -                   -                              -                       opencode.md    https://opencode.ai/docs/build/plugins/server
+adapter  .claude/adapters/opencode/vault.js session.compaction.ended -           -                              -                       opencode.md    https://unpkg.com/@opencode/client@2.4.2/dist/promise/generated/types.d.ts
 WIRING_TABLE_EOF
 cat > "$TMP/wiring.mjs" <<'WIRING_EOF'
 // wiring.mjs <table> <root> <rows|template>
