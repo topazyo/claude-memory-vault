@@ -178,10 +178,14 @@ anywhere in the vault after a pass, before you open OpenCode's terminal UI there
 writes permissions differently: an ordered list of `{ "action", "resource", "effect" }` rules
 under `agents.<id>.permissions`, the last match winning, over a base policy that allows every
 action, and it uses `shell` and `subagent` where V1 has `bash` and `task`. Renaming V1's keys
-gives no rules at all. So end each pass's agent with `deny` rules, resource `*`, for `shell`,
-`subagent`, `webfetch` and `websearch`, and for any other action that can run a command or reach
-the web; and add `read` `deny` rules for `*.env`, `*.env.*` and `secrets/*`, since on V2 nothing
-else denies those reads in a pass (its default only asks, and plugins are kept out). On the V2 CLI, rerun
+does not give V2 rules (the page documents only the rule list). So end each pass's agent with
+`deny` rules, resource `*`, for `shell`, `subagent`, `webfetch` and `websearch`, and for any other
+action that can run a command or reach the web; and end it, too, with `read` `deny` rules for
+`*.env`, `*.env.*`, `secrets/*` and `*/secrets/*`, since on V2 nothing else denies those reads in a
+pass (its default only asks, and plugins are kept out). Those patterns match letter case exactly
+except on Windows, so on a macOS bind mount a differently cased path is not denied. `grep` is
+checked against its pattern, not the files it searches, so deny `grep` too, resource `*`, unless
+a pass needs it. On the V2 CLI, rerun
 the README's "No vault hook in a scheduled pass" check, and the `--agent` check above, before you
 trust a scheduled pass.
 

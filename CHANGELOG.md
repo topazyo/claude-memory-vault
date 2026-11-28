@@ -82,8 +82,9 @@ copied it into `.opencode/plugins/`, unless it runs scheduled passes through Ope
    the plugin, re-read `docs/harnesses/opencode.md`, "Scheduled passes". The `.opencode/` copy you
    mount must hold no `opencode.json` or `opencode.jsonc`, and the `opencode.json` copy neither a
    `plugin` nor a `plugins` option. Keep no `cli.json` in the vault. On the V2 CLI
-   (`@opencode/cli`), rewrite each pass's agent as V2 permission rules, with `read` denies for
-   `*.env`, `*.env.*` and `secrets/*` (the guide's "Scheduled passes" says how), and rerun the README's "No
+   (`@opencode/cli`), rewrite each pass's agent as V2 permission rules, ending with `read` denies
+   for `.env` files and `secrets/` and a `grep` deny (the guide's "Scheduled passes" says how), and
+   rerun the README's "No
    vault hook in a scheduled pass" check and the guide's `--agent` check before the next pass.
    Otherwise, if you never enabled the plugin, nothing changes for you.
 3. The shipped files this release touches are `.claude/adapters/opencode/vault.js`,
