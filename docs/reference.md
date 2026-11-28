@@ -543,8 +543,11 @@ a lint that does nothing and a lint that found nothing wrong print the same thin
   `opencode-plugin-shape` wants the module to export that one object, with id
   `claude-memory-vault`, a `server` and a `setup`, and nothing else.
   `c10-opencode-normalised` puts fourteen secret-path spellings to the V1 read hook, and
-  `c10-opencode-v2-normalised` the same fourteen, and a write to `.env`, to the V2 one; a refusal
-  counts only when it throws the plugin's own message, which the guide's H2 check must quote.
+  `c10-opencode-v2-normalised` the same fourteen, and a write to `.env`, which it must leave alone,
+  to the V2 one; a refusal counts only when it throws the plugin's own message.
+  `opencode-guide-quotes-denial`, which needs no Node, reads that message from the plugin and
+  wants it to be the one both drivers expect and to begin with the quote the guide's H2 check
+  holds on one line.
   `opencode-plugin-after-hook` passes the V1 half a stand-in `$` that records each call, and
   drives `tool.execute.after` after a write, an edit and an `apply_patch` (its `patchText`
   headers), a read, a shell call and an unmatched call, and the `event` handler with
@@ -552,14 +555,17 @@ a lint that does nothing and a lint that found nothing wrong print the same thin
   files or the session id, run in the vault root and be quiet, non-throwing and awaited.
   `opencode-v2-after-hook` lets the V2 half spawn bash into a fixture whose hook scripts record
   what they get and which folder they ran in. It wants a lint, read as soon as the hook returns,
-  after a write, an edit, an `apply_patch` and a failed write, none after a read or a shell call,
-  each from the project directory, or from the location when a second `setup()` is given no
-  project. Then six events arrive in order: another type, a compaction elsewhere, one whose
+  after a write, an edit, an `apply_patch` and a failed write, with a path holding a space, a
+  `;` and a `$( )` arriving as one argument, and none after a read, a shell call or a write that
+  names no file, each from the project directory, or from the location when a second `setup()`
+  is given no project. A write whose path holds a NUL, and one made with no `bash` on the
+  `PATH`, must each return with nothing linted, and the second `setup()`'s stream throwing when
+  it is stopped must not end the process. Then six events arrive in order: another type, a compaction elsewhere, one whose
   `data` throws when read, one with no `data`, one at this location spelled differently, and a
   last one. Exactly three stubs must follow, with the right session ids and triggers, from the
   project directory. It also wants the subscription asked for `session.compaction.ended` alone,
   and stopped by the function `setup()` returns, and the process to survive a two-megabyte
-  compaction payload sent to a hook script that exits without reading it.
+  compaction payload sent to a hook script that closes its input without reading it.
 - **Pi extension** — with Node 18 or later, `.claude/adapters/pi/vault.js` is loaded with a
   stand-in for Pi's extension API and fake vaults whose hook scripts record what they get. Each of
   these is refused: `@.env`, `.ENV`, `.env.`, `.env ` and a trailing no-break space, an NTFS

@@ -54,7 +54,7 @@ says that in its `Live record:` line.
 | Gemini CLI | Held | `.gemini/settings.json` | Via `AGENTS.md` | Hook | Hook | Hidden from search only | `.agents/skills/` | Command mode | No: moves only with `GEMINI_CLI_HOME` |
 | Cursor | Held | `AGENTS.md` natively | Via `AGENTS.md` | Hook | Hook | Blocked except terminal and MCP | Both skill folders | Command mode | Unverified |
 | GitHub Copilot | Held | `AGENTS.md` natively | VS Code loads them; elsewhere via `AGENTS.md` | Hook | None | Guidance | Both skill folders | Command mode | No: kept by GitHub |
-| OpenCode | Held | `AGENTS.md` natively | `opencode.json` loads them | Plugin (opt-in, V1 and V2 APIs) | Plugin (opt-in, V1 and V2 APIs) | `*.env` denied by default; the rest by the opt-in plugin | Both skill folders | Command mode | None |
+| OpenCode | Held | `AGENTS.md` natively | `opencode.json` loads them | Plugin (opt-in, V1 and V2 APIs) | Plugin (opt-in, V1 and V2 APIs) | `*.env` denied by default on V1, asked on V2; the rest by the opt-in plugin | Both skill folders | Command mode | None |
 | Windsurf / Devin Desktop | Held | `AGENTS.md` natively | Via `AGENTS.md` | Hook | None | Denied (read hook) | Follow `SKILL.md` | Not covered | No setting found |
 | Aider | Documented | `.aider.conf.yml` | `.aider.conf.yml` | Commit gate only | None | Guidance | Follow `SKILL.md` | Not recommended | None |
 | Hermes Agent | Documented | `AGENTS.md` natively | Via `AGENTS.md` | Hook (user config) | None | Guidance | `.agents/skills/` (after trust) | Command mode, in a container | No: moves only with `HERMES_HOME` |

@@ -31,13 +31,14 @@ moment someone opened it, including a clone of someone else's vault. The other h
 guides ask before running project hooks; OpenCode's documentation describes no such step. So the
 plugin ships where OpenCode does not look, and you copy it in once you have read it.
 
-OpenCode already denies reading `*.env` files by default. The plugin adds `.env.*` and `secrets/`,
-the rest of the set `.claude/rules/security.md` names.
+On the V1 CLI, OpenCode already denies reading `*.env` files by default. The V2 CLI's default
+policy asks before a read of `*.env` or `*.env.*` instead of denying it. The plugin denies `.env`,
+`.env.*` and `secrets/` on both, the set `.claude/rules/security.md` names.
 
 ## Enforced, and guidance
 
-- **Enforced without the plugin:** the rules are loaded, and OpenCode's default deny covers
-  `*.env`.
+- **Enforced without the plugin:** the rules are loaded, and on the V1 CLI OpenCode's default
+  deny covers `*.env`. On the V2 CLI the default only asks before such a read.
 - **Enforced once the plugin is enabled, on the V1 CLI from 1.18.29 or on the V2 CLI (held by the
   suite, never run live: see the note at the top):** the lint runs after the three edit tools,
   compactions are recorded, and the read tool refuses `.env.*` and `secrets/` too, in any letter
@@ -96,7 +97,9 @@ without asking me.
 - **H3. Hook failure causes.** Report the output of `opencode --version` with every result, so it
   says which CLI and API it holds for. If O4 or H2 FAILED: the plugin did not load (check
   OpenCode's startup output for an error naming `vault.js`; on the V1 CLI, a version below
-  1.18.29); `bash` is missing or is WSL's. Name the one you can confirm.
+  1.18.29; on the V2 CLI, a `plugins` entry that disables `claude-memory-vault`, or `*`, in any
+  config that applies, your global one included); `bash` is missing or is WSL's. Name the one you
+  can confirm.
 - **H4. Compaction stub.** NOT VERIFIED unless the session compacts. If it does, a
   `20-projects/_logs/compaction-<session>.md` file gains an entry. If the event carries no session
   id, the stub is keyed on the date and `.claude/logs/hook-events.log` says so. On V2 the plugin
@@ -141,8 +144,8 @@ trust prompt, so a pass could also add one. OpenCode also takes the singular `.o
 ("Singular names … are also supported"), npm plugins through `opencode.json`'s `plugin` option
 (`plugins` on the V2 CLI), and custom tools from `.opencode/tools/`, which "can invoke scripts
 written in any language". Whether or not you enabled the plugin, mount `.opencode/` read-only in
-the container from a copy with no plugins, no tools and no `opencode.jsonc` (the V2 CLI also reads
-`.opencode/opencode.jsonc`), `opencode.json` read-only from a copy with neither a `plugin` nor a
+the container from a copy with no plugins, no tools and no `opencode.json` or `opencode.jsonc` (the
+V2 CLI also reads `.opencode/opencode.jsonc`), `opencode.json` read-only from a copy with neither a `plugin` nor a
 `plugins` option, the vault's
 `.claude/` (its settings files mounted over it from copies without their hooks) and `.git`
 read-only, and an empty file from outside the vault read-only over its `.env` (create `.opencode/`,
@@ -158,7 +161,7 @@ scripts do not run and that writes into `.git` and `.claude/` are refused. OpenC
 project `opencode.jsonc` beside `opencode.json`, from the folder it starts in and every folder above
 it (`packages/opencode/src/config/paths.ts` line 17 at the v1.19.5 tag, commit `810c0eb` of
 `github.com/anomalyco/opencode`, read 2026-11-11), and either can name plugins and MCP commands.
-This mount does not cover `opencode.jsonc`, which the vault does not ship, so keep none in the vault:
+These mounts do not cover a root `opencode.jsonc`, which the vault does not ship, so keep none in the vault:
 one you made yourself would load into every pass beside the plugin-free `opencode.json` copy, with
 whatever plugins it names, and no runner refuses to start because of it. Move its settings into
 `opencode.json` and delete it. `vault-update.sh --status` then reports `opencode.json` as changed
@@ -168,33 +171,41 @@ before a later run loads it.
 
 The wrapper and the checks in this section were written against the V1 CLI (`opencode-ai`). The V2
 CLI (`@opencode/cli`) documents a `cli.json` for plugin packages with only a terminal UI part, and
-does not say where it reads it, so keep no `cli.json` in the vault either; the runner's steering
-filter does not name it. On the V2 CLI, rerun the README's "No vault hook in a scheduled pass"
-check, and the `--agent` check above, before you trust a scheduled pass.
+does not say where it reads it, so keep no `cli.json` in the vault either. The runner's steering
+filter does not name it, so one a pass writes is neither removed nor flagged: look for a `cli.json`
+anywhere in the vault after a pass, before you open OpenCode's terminal UI there. The V2 CLI also
+names its permissions differently: `permissions`, `shell` and `subagent` where V1 has
+`permission`, `bash` and `task`, so write each pass's agent with V2's names. On the V2 CLI, rerun
+the README's "No vault hook in a scheduled pass" check, and the `--agent` check above, before you
+trust a scheduled pass.
 
 ## Known limits
 
 - The plugin reads tool arguments as OpenCode's documentation and SDK types show them: V1's
   `args.filePath`, V2's `input.filePath` for `read`. The name of `apply_patch`'s patch argument was
-  not documented for either, and the plugin assumes `patchText`; V2's documentation names no edit
-  tool or argument at all, and the plugin assumes V1's. If one differs, those edits go unlinted and
+  not documented for either, and the plugin assumes `patchText`; the V2 plugin pages read
+  2026-11-28 name no edit tool or argument at all, and the plugin assumes V1's. If one differs, those edits go unlinted and
   the commit gate still catches them.
 - V2's `session.compaction.ended` appears in no documentation page, only in the type declarations
   of OpenCode's client package (see Sources). A V2 server ignores an event name it does not know,
   with a warning in its log, so if that name changes the stub stops without an error.
+- V2's SDK types give a tool called from Code Mode an input of its own type, and no page says
+  whether `read` keeps `filePath` there. If it does not, the V2 read deny misses those calls.
+- On V2, if OpenCode ends the event stream without unloading the plugin, compactions go unrecorded
+  until the plugin loads again; the plugin does not subscribe a second time.
 - `bash` tool reads and writes bypass the plugin.
 
 ## Sources (checked 2026-09-13; config, plugins and custom tools read again 2026-10-18; config and plugins read again 2026-11-27; plugin pages, SDK types and install page read 2026-11-28)
 
 - Rules, AGENTS.md and Claude Code compatibility: <https://opencode.ai/docs/rules/>
 - Config (`instructions`; singular folder names and JSONC, read 2026-10-18; `instructions` and JSONC read again 2026-11-27): <https://opencode.ai/docs/config/>
-- Permissions (keys, default `.env` deny): <https://opencode.ai/docs/permissions/> and <https://opencode.ai/docs/agents/>
+- Permissions (keys, default `.env` deny; read again 2026-11-28, now the V2 page: V2's default policy asks before a read of `*.env` or `*.env.*`, and V2 names `permissions`, `shell` and `subagent` where V1 has `permission`, `bash` and `task`): <https://opencode.ai/docs/permissions/> and <https://opencode.ai/docs/agents/>
 - Plugins (`.opencode/plugins/`, `tool.execute.before`, `$`, `session.compacted`; the `plugin` option and load order, read 2026-10-18; on 2026-11-27 this page named none of those hooks, `$` or `session.compacted`; on 2026-11-28 it gave the V2 `plugins` option and said OpenCode "loads direct `.ts` and `.js` files" from `.opencode/plugins/`): <https://opencode.ai/docs/plugins/>
 - V1 to V2 plugin migration (the V1 hooks `tool.execute.before`, `tool.execute.after` and `event` and what replaces each in V2; "V1 plugin implementations do not run in V2"; no current page names `session.compacted`; read 2026-11-27; read again 2026-11-28: one default export with V1's `server()` and V2's `setup()`, "V1 object entrypoints are supported in OpenCode `1.18.29` and newer", and `plugin` renamed `plugins`): <https://opencode.ai/docs/build/plugins/migrate-v1>
 - V2 server plugins (`setup(ctx)`, `ctx.location`, the tool hooks `execute.before` and `execute.after`, `ctx.event.subscribe()`, hook order, read 2026-11-28): <https://opencode.ai/docs/build/plugins/server>
 - V2 event type `session.compaction.ended` with `data.sessionID` and `data.reason`, from `@opencode/client` 2.4.2's type declarations (lines 2346-2368, and the `V2Event` union at line 4028; read 2026-11-28): <https://unpkg.com/@opencode/client@2.4.2/dist/promise/generated/types.d.ts>
 - V1 object entrypoint (`PluginModule` with `server`, called with `directory`, `worktree` and `$`), from `@opencode-ai/plugin` 1.19.6's `dist/index.d.ts` lines 36-56, read 2026-11-28: <https://unpkg.com/@opencode-ai/plugin@1.19.6/dist/index.d.ts>
-- The two CLIs (`npm install -g @opencode/cli` for V2; read 2026-11-28): <https://opencode.ai/docs/>
+- The two CLIs (`npm install -g @opencode/cli` for V2 from the docs install page; `opencode-ai` 1.19.6, with no 2.x release, from the npm registry; read 2026-11-28): <https://opencode.ai/docs/> and <https://registry.npmjs.org/opencode-ai>
 - Custom tools (`.opencode/tools/`), read 2026-10-18: <https://opencode.ai/docs/custom-tools/>
 - Skills (discovery paths): <https://opencode.ai/docs/skills/>
 - CLI (`opencode run`, `--auto`, `--dir`, `--agent`): <https://opencode.ai/docs/cli/>

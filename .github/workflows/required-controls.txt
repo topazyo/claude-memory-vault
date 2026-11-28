@@ -299,6 +299,7 @@ mem-override-work-unreachable ubuntu macos
 msys-conv-pass windows
 noncesweep windows
 omp-extension-behaviour ubuntu macos windows
+opencode-guide-quotes-denial ubuntu macos windows
 opencode-plugin-after-hook ubuntu macos windows
 opencode-plugin-shape ubuntu macos windows
 opencode-v2-after-hook ubuntu macos windows

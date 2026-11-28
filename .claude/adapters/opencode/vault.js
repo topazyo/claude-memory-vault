@@ -5,8 +5,9 @@
 //   - server(): the V1 plugin API (the `opencode-ai` CLI, 1.18.29 or newer, from
 //     which OpenCode's documentation supports this object form);
 //   - setup(): the V2 plugin API (the `@opencode/cli` CLI, 2.x).
-// Each CLI calls only its own function. Neither has been run live against this
-// file: the test suite drives both with stand-ins (docs/harnesses/opencode.md).
+// OpenCode documents that V1 calls server(), and that V2 calls setup() and
+// ignores server(). Neither CLI has been run against this file: the test suite
+// drives both halves with stand-ins (docs/harnesses/opencode.md).
 // It imports only node:child_process and node:path, both built in.
 //
 // OPT-IN. OpenCode runs every file in .opencode/plugins/ at startup without
@@ -14,7 +15,8 @@
 // .opencode/plugins/vault.js once you have read it.
 //
 //   - Denies reads of .env, .env.* and anything under secrets/, the same set
-//     .claude/rules/security.md names. (OpenCode already denies *.env reads.)
+//     .claude/rules/security.md names. (OpenCode's V1 CLI already denies *.env
+//     reads by default; the V2 CLI only asks first.)
 //   - Runs .claude/hooks/vault-lint.sh on every file the agent writes.
 //   - Records each compaction with .claude/hooks/postcompact-wrap-up.sh: on V1
 //     the session.compacted event, on V2 session.compaction.ended, a name only

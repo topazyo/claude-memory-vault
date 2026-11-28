@@ -2594,18 +2594,6 @@ OC_DRIVER_EOF
       bad "C10: the OpenCode plugin's secrets rule (V1 hook) -- $(printf '%s' "$oc_out" | tr '\n' '|' | cut -c1-400)"
     fi
 
-    # The guide's H2 check tells a user which message a refused read shows. It
-    # quotes the start of the plugin's message, so that quote must still be in
-    # the guide and must still begin the message both drivers expect.
-    oc_denied='vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md'
-    oc_span='vault: reading .env, .env.* and secrets/ is denied'
-    if grep -qF "\`$oc_span\`" "$ROOT/docs/harnesses/opencode.md" && [ "${oc_denied#"$oc_span"}" != "$oc_denied" ] \
-       && grep -qF "\"$oc_denied\"" "$ROOT/.claude/adapters/opencode/vault.js"; then
-      ok "the OpenCode guide's H2 check quotes the start of the message the plugin throws"
-    else
-      bad "the OpenCode guide's H2 check no longer quotes \`$oc_span\` on one line, or the plugin no longer throws \"$oc_denied\""
-    fi
-
     # The plugin's other two handlers (1.7.8). tool.execute.after lints what a
     # write, an edit or an apply_patch wrote, and event records a compaction.
     # Each runs a hook through OpenCode's $, Bun's shell, so a stand-in $
@@ -2844,7 +2832,7 @@ for (const [dir, label, marker] of [[rootDir, "root", true], [locDir, "WRONG-ROO
 const deafDir = path.join(fixture, "deaf")
 fs.mkdirSync(path.join(deafDir, ".claude", "hooks"), { recursive: true })
 fs.writeFileSync(path.join(deafDir, ".claude", "hooks", "postcompact-wrap-up.sh"),
-  `#!/usr/bin/env bash\nprintf 'deaf\\n' >> "$OCV2_REC/deaf.rec"\nexit 0\n`)
+  `#!/usr/bin/env bash\nexec 0<&-\nprintf 'deaf\\n' >> "$OCV2_REC/deaf.rec"\nsleep 1\nexit 0\n`)
 process.env.OCV2_REC = recDir
 const lintRec = path.join(recDir, "lint.rec"), stubRec = path.join(recDir, "stub.rec"), deafRec = path.join(recDir, "deaf.rec")
 const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter(Boolean) : [])
@@ -2877,7 +2865,11 @@ const ctx1 = {
 const ctx2 = {
   location: { directory: soloDir },
   tool: { hook: async (name, cb) => { hooks2[name] = cb; return { dispose() {} } } },
-  event: { subscribe(opts) { solo = opts; return { async *[Symbol.asyncIterator]() { await never(opts && opts.signal) } } } },
+  // This stream throws when aborted, as a real one may: the plugin must catch it.
+  event: { subscribe(opts) { solo = opts; return { async *[Symbol.asyncIterator]() {
+    await never(opts && opts.signal)
+    throw new DOMException("aborted", "AbortError")
+  } } } },
 }
 let deafOpen
 const deafGate = new Promise((resolve) => { deafOpen = resolve })
@@ -2917,10 +2909,23 @@ const toolCase = (hooks, ev, want) => async () => {
 }
 const cases = [
   ["write", toolCase(hooks1, tev("write", { filePath: "/v/10-daily/x.md" }), [lint("root", ["--", "/v/10-daily/x.md"])])],
-  ["edit", toolCase(hooks1, tev("edit", { filePath: "n.md" }), [lint("root", ["--", "n.md"])])],
+  // A path the model chose, with a space, a ; and a $( ): it must reach bash as one argument,
+  // through no shell.
+  ["edit", toolCase(hooks1, tev("edit", { filePath: "n m;$(echo x).md" }), [lint("root", ["--", "n m;$(echo x).md"])])],
   ["apply_patch", toolCase(hooks1, tev("apply_patch", { patchText: patch }), [lint("root", ["--", "a.md", "b.md", "c.md"])])],
   ["read", toolCase(hooks1, tev("read", { filePath: "n.md" }), [])],
   ["bash", toolCase(hooks1, tev("bash", { command: "ls" }), [])],
+  ["write-no-file", toolCase(hooks1, tev("write", {}), [])],
+  // spawn throws at once on a NUL in an argument; the hook must still return.
+  ["nul-path", toolCase(hooks1, tev("write", { filePath: "a\u0000b.md" }), [])],
+  // No bash on the PATH: spawn fails later, with an error event; the hook must still return.
+  ["no-bash", async () => {
+    const saved = process.env.PATH
+    const empty = path.join(fixture, "empty-path")
+    fs.mkdirSync(empty, { recursive: true })
+    process.env.PATH = empty
+    try { return await toolCase(hooks1, tev("write", { filePath: "p.md" }), [])() } finally { process.env.PATH = saved }
+  }],
   ["write-error", toolCase(hooks1, tev("write", { filePath: "e.md" }, { status: "error", error: { message: "x" }, result: undefined }), [lint("root", ["--", "e.md"])])],
   ["no-project-write", async () => {
     if (typeof hooks2["execute.after"] !== "function") return "the second setup registered no execute.after hook"
@@ -2929,6 +2934,8 @@ const cases = [
   ["no-project-cleanup", async () => {
     if (typeof cleanup2 !== "function") return `the second setup returned ${typeof cleanup2}, not a cleanup function`
     cleanup2()
+    // Its stream throws on abort; give an uncaught rejection time to end the process here.
+    await new Promise((r) => setTimeout(r, 300))
     return solo && solo.signal && solo.signal.aborted ? "" : "the second setup's subscription was not aborted by its cleanup"
   }],
   ["compactions", async () => {
@@ -2971,10 +2978,10 @@ OC_V2AFTER_EOF
     oc_v2a_out="$(node "$TMP/oc/v2after.mjs" "$TMP/oc/vault.mjs" "$TMP/ocv2" 2>&1)"
     oc_v2a_n="$(printf '%s\n' "$oc_v2a_out" | awk '/^v2-ok / { n++ } END { print n + 0 }')"
     ran opencode-v2-after-hook
-    if printf '%s\n' "$oc_v2a_out" | grep -qx 'cases 12' && [ "$oc_v2a_n" = 12 ] \
+    if printf '%s\n' "$oc_v2a_out" | grep -qx 'cases 15' && [ "$oc_v2a_n" = 15 ] \
        && ! printf '%s\n' "$oc_v2a_out" | grep -q '^v2-bad ' \
        && [ -f "$ROOT/.claude/hooks/vault-lint.sh" ] && [ -f "$ROOT/.claude/hooks/postcompact-wrap-up.sh" ]; then
-      ok "the OpenCode plugin's V2 hooks lint what a write, an edit and an apply_patch wrote, a failed write too, from the project directory or, with no project, the location; lint nothing for a read or a bash call; record session.compaction.ended events for this location only, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
+      ok "the OpenCode plugin's V2 hooks lint what a write, an edit and an apply_patch wrote, a failed write too, passing a path with shell characters as one argument, from the project directory or, with no project, the location; lint nothing for a read, a bash call or a write naming no file; return when bash cannot be started; record session.compaction.ended events for this location or one naming none, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
     else
       bad "the OpenCode plugin's V2 after-hook or compaction stub -- $(printf '%s\n' "$oc_v2a_out" | grep -v '^v2-ok ' | tr '\n' '|' | cut -c1-700)"
     fi
@@ -2984,6 +2991,26 @@ OC_V2AFTER_EOF
     skip opencode-plugin-shape "the OpenCode plugin's shape: node is not installed"
     skip c10-opencode-v2-normalised "the OpenCode plugin's V2 secrets rule: node is not installed"
     skip opencode-v2-after-hook "the OpenCode plugin's V2 after-hook and compaction stub: node is not installed"
+  fi
+
+  # The guide's H2 check tells a user which message a refused read shows (1.9.0).
+  # It quotes the start of the message the plugin throws, so the plugin's DENIED
+  # string, read from the file, must begin with the quote the guide holds on one
+  # line, and the C10 drivers' literal must be that string. No node needed.
+  oc_denied="$(tr -d '\r' < "$ROOT/.claude/adapters/opencode/vault.js" | sed -n 's/^const DENIED = "\(.*\)"$/\1/p')"
+  oc_span='vault: reading .env, .env.* and secrets/ is denied'
+  oc_literal='vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md'
+  ran opencode-guide-quotes-denial
+  if [ -z "$oc_denied" ]; then
+    bad "the OpenCode plugin's DENIED message could not be read from .claude/adapters/opencode/vault.js (no line const DENIED = \"...\")"
+  elif ! grep -qF "\`$oc_span\`" "$ROOT/docs/harnesses/opencode.md"; then
+    bad "the OpenCode guide's H2 check no longer quotes \`$oc_span\` on one line"
+  elif [ "${oc_denied#"$oc_span"}" = "$oc_denied" ]; then
+    bad "the OpenCode plugin's DENIED message \"$oc_denied\" does not begin with the guide's quote \`$oc_span\`"
+  elif [ "$oc_denied" != "$oc_literal" ]; then
+    bad "the OpenCode plugin's DENIED message \"$oc_denied\" is not the one the C10 drivers expect, \"$oc_literal\""
+  else
+    ok "the OpenCode guide's H2 check quotes the start of the message the plugin throws, the one the C10 drivers expect"
   fi
 
   for branch in jq no-jq; do
