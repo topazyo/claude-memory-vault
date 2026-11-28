@@ -40,7 +40,8 @@ copied it into `.opencode/plugins/`, unless it runs scheduled passes through Ope
   ignores `server()`. The V1 hooks are the 1.8.0 plugin's, unchanged. Only the entry point moved,
   from the named export `VaultPlugin` to the default export's `server()`, so the V1 half needs the
   V1 CLI at 1.18.29 or newer, from which OpenCode's documentation supports this form. The V2 half
-  denies the same reads, lints after `write`, `edit` and `apply_patch` (after a failed one too),
+  denies the same reads, lints after `write`, `edit`, `patch` (V2's name for its patch tool) and
+  `apply_patch` (after a failed one too),
   and records a compaction on V2's `session.compaction.ended` event, with `manual` or `auto` as
   OpenCode reports it, for its own location or for an event that names none. It runs the hook
   scripts through Node's `child_process`, as V2 has no `$`. It imports only Node's built-in

@@ -555,7 +555,7 @@ a lint that does nothing and a lint that found nothing wrong print the same thin
   files or the session id, run in the vault root and be quiet, non-throwing and awaited.
   `opencode-v2-after-hook` lets the V2 half spawn bash into a fixture whose hook scripts record
   what they get and which folder they ran in. It wants a lint, read as soon as the hook returns,
-  after a write, an edit, an `apply_patch` and a failed write, with a path holding a space, a
+  after a write, an edit, a `patch`, an `apply_patch` and a failed write, with a path holding a space, a
   `;` and a `$( )` arriving as one argument, and none after a read, a shell call or a write that
   names no file, each from the project directory, or from the location when a second `setup()`
   is given no project. A write whose path holds a NUL, and one made with no `bash` on the

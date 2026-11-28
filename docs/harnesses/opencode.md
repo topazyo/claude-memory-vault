@@ -19,7 +19,7 @@ compactions, and denies reads of the secret paths.
 | File | What it does |
 | --- | --- |
 | `opencode.json` | `"instructions": [".claude/rules/*.md"]` loads all four rules files into every session |
-| `.claude/adapters/opencode/vault.js` | The plugin (V1 and V2 plugin APIs, see the note above), kept outside `.opencode/plugins/` so it does not load. Once enabled it denies `read` on `.env`, `.env.*` and anything under `secrets/`; runs `vault-lint.sh` after `write`, `edit` and `apply_patch`; runs `postcompact-wrap-up.sh` on V1's `session.compacted` event or V2's `session.compaction.ended` |
+| `.claude/adapters/opencode/vault.js` | The plugin (V1 and V2 plugin APIs, see the note above), kept outside `.opencode/plugins/` so it does not load. Once enabled it denies `read` on `.env`, `.env.*` and anything under `secrets/`; runs `vault-lint.sh` after `write`, `edit` and `apply_patch` (on V2 also after `patch`); runs `postcompact-wrap-up.sh` on V1's `session.compacted` event or V2's `session.compaction.ended` |
 | `.agents/skills/` and `.claude/skills/` | OpenCode reads both. The copies are identical, and whether OpenCode lists a same-named skill once or twice was not documented |
 
 Live record: not run live; docs checked 2026-09-13 to 2026-11-28; SDK type declarations read
@@ -41,7 +41,7 @@ policy asks before a read of `*.env` or `*.env.*` instead of denying it (it allo
 - **Enforced without the plugin:** the rules are loaded, and on the V1 CLI OpenCode's default
   deny covers `*.env`. On the V2 CLI the default only asks before such a read.
 - **Enforced once the plugin is enabled, on the V1 CLI from 1.18.29 or on the V2 CLI (held by the
-  suite, never run live: see the note at the top):** the lint runs after the three edit tools,
+  suite, never run live: see the note at the top):** the lint runs after the edit tools,
   compactions are recorded, and the read tool refuses `.env.*` and `secrets/` too, in any letter
   case.
 - **Not covered:** the `bash` tool can still `cat` a secret, and a file written from `bash` is not
@@ -192,10 +192,11 @@ trust a scheduled pass.
 ## Known limits
 
 - The plugin reads tool arguments as OpenCode's documentation and SDK types show them: V1's
-  `args.filePath`, V2's `input.filePath` for `read`. The name of `apply_patch`'s patch argument was
-  not documented for either, and the plugin assumes `patchText`; the V2 plugin pages read
-  2026-11-28 name no edit tool or argument at all, and the plugin assumes V1's. If one differs, those edits go unlinted and
-  the commit gate still catches them.
+  `args.filePath`, V2's `input.filePath` for `read`. V2's permissions page names its edit tools
+  `edit`, `write` and `patch`, where V1 has `apply_patch`; on V2 the plugin lints after all four
+  names. No page names either CLI's patch argument, and the plugin assumes `patchText`, nor
+  V2's arguments for `write` and `edit`, where it assumes V1's `filePath`. If one differs, those
+  edits go unlinted and the commit gate still catches them.
 - V2's `session.compaction.ended` appears in no documentation page, only in the type declarations
   of OpenCode's client package (see Sources). A V2 server ignores an event name it does not know,
   with a warning in its log, so if that name changes the stub stops without an error.

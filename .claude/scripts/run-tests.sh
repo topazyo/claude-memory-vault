@@ -2913,6 +2913,8 @@ const cases = [
   // through no shell.
   ["edit", toolCase(hooks1, tev("edit", { filePath: "n m;$(echo x).md" }), [lint("root", ["--", "n m;$(echo x).md"])])],
   ["apply_patch", toolCase(hooks1, tev("apply_patch", { patchText: patch }), [lint("root", ["--", "a.md", "b.md", "c.md"])])],
+  // V2's permissions page names its patch tool `patch`.
+  ["patch", toolCase(hooks1, tev("patch", { patchText: patch }), [lint("root", ["--", "a.md", "b.md", "c.md"])])],
   ["read", toolCase(hooks1, tev("read", { filePath: "n.md" }), [])],
   ["bash", toolCase(hooks1, tev("bash", { command: "ls" }), [])],
   ["write-no-file", toolCase(hooks1, tev("write", {}), [])],
@@ -2978,10 +2980,10 @@ OC_V2AFTER_EOF
     oc_v2a_out="$(node "$TMP/oc/v2after.mjs" "$TMP/oc/vault.mjs" "$TMP/ocv2" 2>&1)"
     oc_v2a_n="$(printf '%s\n' "$oc_v2a_out" | awk '/^v2-ok / { n++ } END { print n + 0 }')"
     ran opencode-v2-after-hook
-    if printf '%s\n' "$oc_v2a_out" | grep -qx 'cases 15' && [ "$oc_v2a_n" = 15 ] \
+    if printf '%s\n' "$oc_v2a_out" | grep -qx 'cases 16' && [ "$oc_v2a_n" = 16 ] \
        && ! printf '%s\n' "$oc_v2a_out" | grep -q '^v2-bad ' \
        && [ -f "$ROOT/.claude/hooks/vault-lint.sh" ] && [ -f "$ROOT/.claude/hooks/postcompact-wrap-up.sh" ]; then
-      ok "the OpenCode plugin's V2 hooks lint what a write, an edit and an apply_patch wrote, a failed write too, passing a path with shell characters as one argument, from the project directory or, with no project, the location; lint nothing for a read, a bash call or a write naming no file; return when bash cannot be started; record session.compaction.ended events for this location or one naming none, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
+      ok "the OpenCode plugin's V2 hooks lint what a write, an edit, a patch and an apply_patch wrote, a failed write too, passing a path with shell characters as one argument, from the project directory or, with no project, the location; lint nothing for a read, a bash call or a write naming no file; return when bash cannot be started; record session.compaction.ended events for this location or one naming none, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
     else
       # Failing cases first, then anything else the driver printed (a crash's
       # trace, a warning from node), so the first FAIL line names the case.

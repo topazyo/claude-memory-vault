@@ -28,6 +28,9 @@ import { spawn } from "node:child_process"
 import path from "node:path"
 
 const EDIT_TOOLS = new Set(["write", "edit", "apply_patch"])
+// V2's permissions page names its edit tools `edit`, `write` and `patch`;
+// `apply_patch` stays in case a V2 build keeps V1's name.
+const V2_EDIT_TOOLS = new Set(["write", "edit", "patch", "apply_patch"])
 const DENIED = "vault: reading .env, .env.* and secrets/ is denied by .claude/rules/security.md"
 const COMPACTED = "session.compaction.ended"
 
@@ -153,7 +156,7 @@ export default {
     // execute.after carries the call's input. It runs on success and on error:
     // a failed apply_patch can leave files half written, and the lint is advisory.
     await ctx.tool.hook("execute.after", async (event) => {
-      if (!EDIT_TOOLS.has(event.tool)) return
+      if (!V2_EDIT_TOOLS.has(event.tool)) return
       const files = editedFiles(event.input)
       if (files.length === 0) return
       await run(root, "vault-lint.sh", ["--", ...files])
