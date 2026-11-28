@@ -2983,7 +2983,9 @@ OC_V2AFTER_EOF
        && [ -f "$ROOT/.claude/hooks/vault-lint.sh" ] && [ -f "$ROOT/.claude/hooks/postcompact-wrap-up.sh" ]; then
       ok "the OpenCode plugin's V2 hooks lint what a write, an edit and an apply_patch wrote, a failed write too, passing a path with shell characters as one argument, from the project directory or, with no project, the location; lint nothing for a read, a bash call or a write naming no file; return when bash cannot be started; record session.compaction.ended events for this location or one naming none, one bad event not ending the subscription, and survive a hook that closes its stdin unread; and stop when unloaded"
     else
-      bad "the OpenCode plugin's V2 after-hook or compaction stub -- $(printf '%s\n' "$oc_v2a_out" | grep -v '^v2-ok ' | tr '\n' '|' | cut -c1-700)"
+      # Failing cases first, then anything else the driver printed (a crash's
+      # trace, a warning from node), so the first FAIL line names the case.
+      bad "the OpenCode plugin's V2 after-hook or compaction stub -- $( { printf '%s\n' "$oc_v2a_out" | grep '^v2-bad '; printf '%s\n' "$oc_v2a_out" | grep -v -e '^v2-ok ' -e '^v2-bad '; } | tr '\n' '|' | cut -c1-700)"
     fi
   else
     skip c10-opencode-normalised "the OpenCode plugin's secrets rule: node is not installed"

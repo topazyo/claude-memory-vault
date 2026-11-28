@@ -46,9 +46,10 @@ copied it into `.opencode/plugins/`, unless it runs scheduled passes through Ope
   scripts through Node's `child_process`, as V2 has no `$`. It imports only Node's built-in
   `node:child_process` and `node:path`. Its id is `claude-memory-vault`.
 - **Never run live.** The tier stays Held: three new controls drive the V2 half and the shape of the
-  file (`opencode-plugin-shape`, `c10-opencode-v2-normalised`, `opencode-v2-after-hook`), and the
-  two V1 controls now load the V1 half from the default export. A refused read counts only when it
-  throws the plugin's own message, which the guide must quote. `session.compaction.ended` is in no
+  file (`opencode-plugin-shape`, `c10-opencode-v2-normalised`, `opencode-v2-after-hook`), a fourth,
+  `opencode-guide-quotes-denial`, which needs no Node, holds the guide's H2 quote to the plugin's
+  message, and the two V1 controls now load the V1 half from the default export. A refused read
+  counts only when it throws the plugin's own message. `session.compaction.ended` is in no
   OpenCode documentation page, only in its client package's type declarations; the guide says so.
 - `docs/harnesses/opencode.md` drops the blanket "may not load", keeping it only for the V1 CLI
   below 1.18.29, and says which CLI and API each part holds for. It names V2's `plugins` option and
@@ -56,7 +57,8 @@ copied it into `.opencode/plugins/`, unless it runs scheduled passes through Ope
   scopes its scheduled-pass checks to the V1 CLI, and gives V2's permission names. The other
   places that qualified the plugin as V1 only now say V1 and V2.
 - **OpenCode's default `.env` rule differs by CLI.** The V1 CLI denies reading `*.env` by default;
-  the V2 CLI's default policy asks first, for `*.env` and `*.env.*` alike. The guide, the harness
+  the V2 CLI's default policy asks first, for `*.env` and `*.env.*` alike (it allows
+  `*.env.example`). The guide, the harness
   table and the plugin's comment now say so. With the plugin enabled, both are denied either way.
 
 ### Adopting this
@@ -80,7 +82,8 @@ copied it into `.opencode/plugins/`, unless it runs scheduled passes through Ope
    the plugin, re-read `docs/harnesses/opencode.md`, "Scheduled passes". The `.opencode/` copy you
    mount must hold no `opencode.json` or `opencode.jsonc`, and the `opencode.json` copy neither a
    `plugin` nor a `plugins` option. Keep no `cli.json` in the vault. On the V2 CLI
-   (`@opencode/cli`), write the per-agent permissions with V2's names and rerun the README's "No
+   (`@opencode/cli`), rewrite each pass's agent as V2 permission rules, with `read` denies for
+   `*.env`, `*.env.*` and `secrets/*` (the guide's "Scheduled passes" says how), and rerun the README's "No
    vault hook in a scheduled pass" check and the guide's `--agent` check before the next pass.
    Otherwise, if you never enabled the plugin, nothing changes for you.
 3. The shipped files this release touches are `.claude/adapters/opencode/vault.js`,

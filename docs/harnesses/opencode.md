@@ -32,7 +32,8 @@ guides ask before running project hooks; OpenCode's documentation describes no s
 plugin ships where OpenCode does not look, and you copy it in once you have read it.
 
 On the V1 CLI, OpenCode already denies reading `*.env` files by default. The V2 CLI's default
-policy asks before a read of `*.env` or `*.env.*` instead of denying it. The plugin denies `.env`,
+policy asks before a read of `*.env` or `*.env.*` instead of denying it (it allows
+`*.env.example`). The plugin denies `.env`,
 `.env.*` and `secrets/` on both, the set `.claude/rules/security.md` names.
 
 ## Enforced, and guidance
@@ -174,8 +175,13 @@ CLI (`@opencode/cli`) documents a `cli.json` for plugin packages with only a ter
 does not say where it reads it, so keep no `cli.json` in the vault either. The runner's steering
 filter does not name it, so one a pass writes is neither removed nor flagged: look for a `cli.json`
 anywhere in the vault after a pass, before you open OpenCode's terminal UI there. The V2 CLI also
-names its permissions differently: `permissions`, `shell` and `subagent` where V1 has
-`permission`, `bash` and `task`, so write each pass's agent with V2's names. On the V2 CLI, rerun
+writes permissions differently: an ordered list of `{ "action", "resource", "effect" }` rules
+under `agents.<id>.permissions`, the last match winning, over a base policy that allows every
+action, and it uses `shell` and `subagent` where V1 has `bash` and `task`. Renaming V1's keys
+gives no rules at all. So end each pass's agent with `deny` rules, resource `*`, for `shell`,
+`subagent`, `webfetch` and `websearch`, and for any other action that can run a command or reach
+the web; and add `read` `deny` rules for `*.env`, `*.env.*` and `secrets/*`, since on V2 nothing
+else denies those reads in a pass (its default only asks, and plugins are kept out). On the V2 CLI, rerun
 the README's "No vault hook in a scheduled pass" check, and the `--agent` check above, before you
 trust a scheduled pass.
 
@@ -199,7 +205,7 @@ trust a scheduled pass.
 
 - Rules, AGENTS.md and Claude Code compatibility: <https://opencode.ai/docs/rules/>
 - Config (`instructions`; singular folder names and JSONC, read 2026-10-18; `instructions` and JSONC read again 2026-11-27): <https://opencode.ai/docs/config/>
-- Permissions (keys, default `.env` deny; read again 2026-11-28, now the V2 page: V2's default policy asks before a read of `*.env` or `*.env.*`, and V2 names `permissions`, `shell` and `subagent` where V1 has `permission`, `bash` and `task`): <https://opencode.ai/docs/permissions/> and <https://opencode.ai/docs/agents/>
+- Permissions (keys, default `.env` deny; read again 2026-11-28, now the V2 page: V2's default policy asks before a read of `*.env` or `*.env.*` and allows `*.env.example`; V2 permissions are ordered `action`/`resource`/`effect` rules, per agent under `agents.<id>.permissions`, over a base policy allowing every action; V2 names `permissions`, `shell` and `subagent` where V1 has `permission`, `bash` and `task`): <https://opencode.ai/docs/permissions/> and <https://opencode.ai/docs/agents/>
 - Plugins (`.opencode/plugins/`, `tool.execute.before`, `$`, `session.compacted`; the `plugin` option and load order, read 2026-10-18; on 2026-11-27 this page named none of those hooks, `$` or `session.compacted`; on 2026-11-28 it gave the V2 `plugins` option and said OpenCode "loads direct `.ts` and `.js` files" from `.opencode/plugins/`): <https://opencode.ai/docs/plugins/>
 - V1 to V2 plugin migration (the V1 hooks `tool.execute.before`, `tool.execute.after` and `event` and what replaces each in V2; "V1 plugin implementations do not run in V2"; no current page names `session.compacted`; read 2026-11-27; read again 2026-11-28: one default export with V1's `server()` and V2's `setup()`, "V1 object entrypoints are supported in OpenCode `1.18.29` and newer", and `plugin` renamed `plugins`): <https://opencode.ai/docs/build/plugins/migrate-v1>
 - V2 server plugins (`setup(ctx)`, `ctx.location`, the tool hooks `execute.before` and `execute.after`, `ctx.event.subscribe()`, hook order, read 2026-11-28): <https://opencode.ai/docs/build/plugins/server>
