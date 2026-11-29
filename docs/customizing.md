@@ -251,9 +251,9 @@ read from the source of Clipper 1.8.6, released on 2026-11-29, and not run in th
    name that has no type yet is **Text**. A type you set earlier is kept, so check in the
    Clipper's property types that `tags` is List, `created` is Date or Text, and `tier`, `type`,
    `status`, `title` and `source` are Text. A Text property with a value is written in double
-   quotes, `tier: "short"`. On 2026-11-29, notes written by hand in the shape this template gives,
-   every value filled in, with `tags` a list or quoted text and `created` bare or quoted, passed
-   `vault-check.sh`; they were not written by the extension. Two other shapes fail: a `tier` or
+   quotes, `tier: "short"`. On 2026-11-29 and 2026-11-30, notes written by hand in the shape this
+   template gives, every value filled in, with `tags` a list or quoted text and `created` bare or
+   quoted, passed `vault-check.sh`; they were not written by the extension. Two other shapes fail: a `tier` or
    `type` left empty is written bare, `tier:`, and one stored as a List is written as a list;
    `vault-check.sh` reads both as empty, C6 or C7.
 4. Leave the interpreter off. It stays off until you turn on **Enable interpreter**, and when it
@@ -441,10 +441,11 @@ Know four things before you install it for an agent that works in this vault:
 - **Shell commands go unseen.** Four of the seven work by running commands in a shell:
   `obsidian-cli`, `obsidian-headless`, `defuddle` and `knap`. Three of those offer to install
   their tool with `npm install -g`. In Claude Code the lint hook runs only after the Write and
-  Edit tools, so a note a shell command writes is never linted, and the read deny for `.env` and
-  `secrets/` is three `Read(...)` rules, which do not stop a shell command from reading or
-  writing those files (`.claude/rules/security.md`). The Obsidian CLI drives the running app, and
-  can turn Restricted Mode off, install plugins and themes, and run JavaScript inside Obsidian.
+  Edit tools, so the hook never lints a note a shell command writes, and the read deny for
+  `.env` and `secrets/` is three `Read(...)` rules, which do not stop a shell command from
+  reading or writing those files (`.claude/rules/security.md`). The Obsidian CLI drives the
+  running app, and can turn Restricted Mode off, install plugins and themes, and run JavaScript
+  inside Obsidian.
 - **Vault content can leave the machine.** Once you set it up (`ob sync-setup`,
   `ob publish-setup`), `obsidian-headless` syncs and publishes a vault through Obsidian's
   services. `.claude/rules/security.md` allows no vault content to an external service without
