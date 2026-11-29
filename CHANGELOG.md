@@ -25,6 +25,52 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.9.1 — 2026-11-29
+
+Three fixes to the control suite and three corrections to the documentation. No hook, runner,
+rule, skill or plugin changes.
+
+### Fixed
+
+- **The runners section's journal checks no longer fail when a run crosses midnight.** The suite's
+  fake agent named each dream journal by the date at the moment it ran, while the checks that
+  failed took their date once, at the start of the block that tests the runners' commits. A
+  Windows CI run that crossed 00:00 UTC had the fake write the new day's journal while those
+  checks looked for the old day's, and five controls failed. The fake and the checks that name
+  its journals now take one fixed day, `FAKE_DAY`, set at the top of the section. It is not
+  today's date on purpose, so a check that still looks for a journal by the clock's date finds
+  none, on every run, not only across midnight. The dream runner never reads a journal's date (it
+  commits any `dream-*.md`), so no runner changed. The retention section's own dates still come
+  from the clock; this fix does not cover them.
+- **The check that a timed-out dream pass records nothing now also checks the journal was
+  written.** Its journal leg asked only that the journal's name be absent from the runner's
+  record, so it passed whenever that name was wrong. It now also asks that the journal the pass
+  appended to is there, modified, under the same name.
+- **The check that a git-ignored journal is not committed now also checks the journal was
+  written.** It asked only that nothing was committed and that the log said why. It now also asks
+  that the ignored journal is there under `FAKE_DAY`'s name.
+
+### Changed
+
+- `docs/harnesses/opencode.md`, Known limits: the sentence on undocumented tool arguments now says
+  which pages it means, "No page read 2026-11-28", and reads more plainly.
+- `docs/harnesses/opencode.md`, scheduled passes on the V2 CLI: the `grep` `deny` rule is now told
+  to come at the end of each pass's agent like the other `deny` rules, since V2's rules are ordered
+  and the last match wins.
+- **A correction to the 1.9.0 entry below, which stays as it was published:** its "(after a failed
+  one too)" applies to all four tool names, not only `apply_patch`. On V2 the plugin lints after a
+  failed `write`, `edit`, `patch` or `apply_patch` as well.
+
+### Adopting this
+
+1. **Take `.claude/scripts/run-tests.sh` and `docs/harnesses/opencode.md`.** Nothing a pass, a
+   hook or the commit gate does changes, and the 1.9.0 correction asks nothing new of anyone who
+   adopted 1.9.0.
+2. The shipped files this release touches are `.claude/scripts/run-tests.sh` and
+   `docs/harnesses/opencode.md`, plus `VERSION`, this file and `.claude/template-manifest`.
+
+---
+
 ## 1.9.0 — 2026-11-28
 
 The opt-in OpenCode plugin is now written for both of OpenCode's plugin APIs, and the suite holds
