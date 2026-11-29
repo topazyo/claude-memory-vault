@@ -4693,6 +4693,13 @@ if suite_section runners; then
 
 printf '\n=== scheduled runners (fake claude) ===\n'
 
+# The day every fake agent names its dream journal by, and every check looks
+# for. Fixed, not the clock: a run that crosses midnight once wrote one day's
+# journal and looked for the next day's (1.9.1), and a fixed day that is not
+# today makes any journal-name check still reading the clock fail on every run.
+FAKE_DAY=2001-02-03
+export FAKE_DAY
+
 RV="$TMP/runnervault"
 mkdir -p "$RV/.claude/scripts/lib" "$RV/.claude/agents" "$RV/20-projects/_logs" "$RV/31-standards" "$RV/40-llm-wiki/wiki"
 cp "$ROOT/.claude/scripts/dream-pass.sh" "$ROOT/.claude/scripts/promotion-pass.sh" "$ROOT/.claude/scripts/vault-check.sh" "$RV/.claude/scripts/" 2>/dev/null
@@ -4732,7 +4739,7 @@ fi
 # to FAKE_SEEN=<path>.
 [ -n "${FAKE_SEE:-}" ] && [ -n "${FAKE_SEEN:-}" ] && cp -- "$FAKE_SEE" "$FAKE_SEEN" 2>/dev/null
 journal() {
-  j="20-projects/_logs/dream-$(date +%F).md"
+  j="20-projects/_logs/dream-${FAKE_DAY:?}.md"
   mkdir -p 20-projects/_logs
   [ -f "$j" ] || printf -- '---\ntier: medium\ntype: project-log\n---\n\n' > "$j"
   printf 'journal\n' >> "$j"
@@ -4882,13 +4889,13 @@ case "${FAKE_MODE:-nothing}" in
                   mkdir -p 90-auto-memory && printf 'planted\n' >> "90-auto-memory/note.md" ;;
   stray)          journal
                   printf 'tampered\n' >> "31-standards/existing.md" ;;
-  badjournal)     printf 'no frontmatter\n' > "20-projects/_logs/dream-$(date +%F)-bad.md" ;;
-  rmjournal)      rm -f "20-projects/_logs/dream-$(date +%F).md" ;;
+  badjournal)     printf 'no frontmatter\n' > "20-projects/_logs/dream-${FAKE_DAY:?}-bad.md" ;;
+  rmjournal)      rm -f "20-projects/_logs/dream-${FAKE_DAY:?}.md" ;;
   journalcommit)  journal
                   git add -- "$j" >/dev/null 2>&1
                   git -c user.name=sync -c user.email=sync@example.invalid -c commit.gpgsign=false \
                     commit -q --no-verify -m "sync plugin" -- "$j" >/dev/null 2>&1 ;;
-  ignoredjournal) printf -- '---\ntier: medium\ntype: project-log\n---\n\nignored\n' > "20-projects/_logs/dream-$(date +%F)-ignored.md" ;;
+  ignoredjournal) printf -- '---\ntier: medium\ntype: project-log\n---\n\nignored\n' > "20-projects/_logs/dream-${FAKE_DAY:?}-ignored.md" ;;
   globjournal)    printf -- '---\ntier: medium\ntype: project-log\n---\n\nbracketed\n' > "20-projects/_logs/dream-[g]lob.md" ;;
   promote-edit)   printf 'promoted\n' >> "31-standards/existing.md"
                   printf -- '---\ntier: long\ntype: standard\n---\n\nbeside a dirty note\nSee [[ARCH-INDEX]].\n' > "31-standards/beside-dirty.md"
@@ -5029,7 +5036,7 @@ q r .git" ;;
   promote-empty-folder) rm -f "31-standards/existing.md"
                   mkdir -p "31-standards/existing.md"
                   printf 'PROMOTION-SUMMARY: promoted=1 pending=0\n' ;;
-  dream-bad-hang) printf 'no frontmatter\n' > "20-projects/_logs/dream-$(date +%F)-bad.md"
+  dream-bad-hang) printf 'no frontmatter\n' > "20-projects/_logs/dream-${FAKE_DAY:?}-bad.md"
                   exec sleep 60 ;;
   dream-delete-hang) rm -f "20-projects/_logs/dream-old.md"
                   journal
@@ -13976,7 +13983,7 @@ if command -v git >/dev/null 2>&1; then
 fi
 
 if [ "$RV_GIT" -eq 1 ]; then
-  today_journal="20-projects/_logs/dream-$(date +%F).md"
+  today_journal="20-projects/_logs/dream-$FAKE_DAY.md"
   RV_LOG="$RV/.claude/logs/dream-agent.log"
   # A fresh state directory and an empty log, so no check passes on a line an
   # earlier case wrote.
@@ -15216,14 +15223,18 @@ if [ "$RV_GIT" -eq 1 ]; then
 
   # A dream pass that hangs after deleting a journal has nothing recorded, so
   # the next run cannot commit its other journal while the deletion stays.
+  # The journal the pass appended to must be there, modified, or "not recorded"
+  # would also pass for a journal that was never written (1.9.1).
   printf -- '---\ntier: medium\ntype: project-log\n---\n\nold journal\n' > "$RV/20-projects/_logs/dream-old.md"
   settle_owned "$RV"
   new_case_state dream-delete-hang
   : > "$RV_LOG"
+  dd_j="20-projects/_logs/dream-$FAKE_DAY.md"
   expect_rc "dream-pass: a pass deletes a journal, writes today's, then hangs -> VIOLATION" 2 \
     "$(runner dream-pass.sh dream-delete-hang DREAM_PASS_TIMEOUT=2)"
   if grep -q 'dream-old.md is not a regular file' "$RV_LOG" \
-     && ! grep -q "dream-$(date +%F).md" "$CASE_STATE/dream-pass.uncommitted" 2>/dev/null; then
+     && [ -n "$(git -C "$RV" status --porcelain -- "$dd_j")" ] \
+     && ! grep -qF "${dd_j##*/}" "$CASE_STATE/dream-pass.uncommitted" 2>/dev/null; then
     ok "a timed-out dream pass that deleted a journal is reported and records nothing"
   else
     bad "a timed-out dream pass that deleted a journal had its other journal recorded -- log: $(tr '\n' '|' < "$RV_LOG" | cut -c1-300)"
@@ -15233,7 +15244,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   # A malformed journal a timed-out run left is logged, left in place and not
   # committed, and the next run still commits its own journal.
   settle_owned "$RV"
-  dlb_bad="20-projects/_logs/dream-$(date +%F)-bad.md"
+  dlb_bad="20-projects/_logs/dream-$FAKE_DAY-bad.md"
   new_case_state dream-leftover-bad
   : > "$RV_LOG"
   expect_rc "dream-pass: a run killed after writing a malformed journal -> TIMEOUT" 124 \
@@ -15242,7 +15253,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   expect_rc "dream-pass: the next run writes its own journal beside that leftover -> OK" 0 \
     "$(RUNNER_NO_SETTLE=1 runner dream-pass.sh journal)"
   if [ -f "$RV/$dlb_bad" ] && [ -n "$(git -C "$RV" status --porcelain -- "$dlb_bad")" ] \
-     && [ "$(git -C "$RV" diff-tree --no-commit-id --name-only -r HEAD)" = "20-projects/_logs/dream-$(date +%F).md" ] \
+     && [ "$(git -C "$RV" diff-tree --no-commit-id --name-only -r HEAD)" = "20-projects/_logs/dream-$FAKE_DAY.md" ] \
      && grep -q 'LEFTOVER-REJECTED' "$RV_LOG" && grep -q "    $dlb_bad" "$RV_LOG"; then
     ok "a malformed dream leftover is logged and left in place, and the next journal is still committed"
   else
@@ -15588,7 +15599,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   cj_head="$(git -C "$RV" rev-parse HEAD)"
   new_case_state commit-check-fails
   expect_rc "dream-pass: the journal fails vault-check -> CHECK-FAILED" 5 "$(runner dream-pass.sh badjournal)"
-  if [ "$(git -C "$RV" rev-parse HEAD)" = "$cj_head" ] && [ -f "$RV/20-projects/_logs/dream-$(date +%F)-bad.md" ] \
+  if [ "$(git -C "$RV" rev-parse HEAD)" = "$cj_head" ] && [ -f "$RV/20-projects/_logs/dream-$FAKE_DAY-bad.md" ] \
      && [ -z "$(git -C "$RV" diff --cached --name-only)" ] && grep -q 'CHECK-FAILED' "$RV_LOG"; then
     ok "a journal that fails vault-check stays in place, uncommitted, and the log shows the check"
   else
@@ -15599,13 +15610,13 @@ if [ "$RV_GIT" -eq 1 ]; then
   : > "$RV_LOG"
   expect_rc "dream-pass: the run after a rejected journal -> OK" 0 "$(RUNNER_NO_SETTLE=1 runner dream-pass.sh journal)"
   if [ "$(git -C "$RV" diff-tree --no-commit-id --name-only -r HEAD)" = "$today_journal" ] \
-     && [ -f "$RV/20-projects/_logs/dream-$(date +%F)-bad.md" ] \
-     && [ -n "$(git -C "$RV" status --porcelain -- "20-projects/_logs/dream-$(date +%F)-bad.md")" ]; then
+     && [ -f "$RV/20-projects/_logs/dream-$FAKE_DAY-bad.md" ] \
+     && [ -n "$(git -C "$RV" status --porcelain -- "20-projects/_logs/dream-$FAKE_DAY-bad.md")" ]; then
     ok "the next run commits its own journal and leaves the rejected one uncommitted"
   else
     bad "the run after a rejected journal did not commit its own, or took the rejected one -- log: $(tr '\n' '|' < "$RV_LOG" | cut -c1-300)"
   fi
-  rm -f "$RV/20-projects/_logs/dream-$(date +%F)-bad.md"
+  rm -f "$RV/20-projects/_logs/dream-$FAKE_DAY-bad.md"
 
   # A journal git ignores is not committed, and the pass still succeeds.
   mkdir -p "$RV/.git/info"
@@ -15623,7 +15634,7 @@ if [ "$RV_GIT" -eq 1 ]; then
     bad "an ignored journal was committed, or not noted"
   fi
   cp "$TMP/exclude-before" "$RV/.git/info/exclude"
-  rm -f "$RV/20-projects/_logs/dream-$(date +%F)-ignored.md"
+  rm -f "$RV/20-projects/_logs/dream-$FAKE_DAY-ignored.md"
 else
   skip runner-commits 'runner commits: git is unavailable or the test vault could not be committed'
 fi

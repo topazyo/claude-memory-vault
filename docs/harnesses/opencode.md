@@ -184,8 +184,8 @@ action that can run a command or reach the web; and end it, too, with `read` `de
 `*.env`, `*.env.*`, `secrets/*` and `*/secrets/*`, since on V2 nothing else denies those reads in a
 pass (its default only asks, and plugins are kept out). Those patterns match letter case exactly
 except on Windows, so on a macOS bind mount a differently cased path is not denied. `grep` is
-checked against its pattern, not the files it searches, so deny `grep` too, resource `*`, unless
-a pass needs it. On the V2 CLI, rerun
+checked against its pattern, not the files it searches, so end each pass's agent with a `grep`
+`deny` rule too, resource `*`, unless a pass needs it. On the V2 CLI, rerun
 the README's "No vault hook in a scheduled pass" check, and the `--agent` check above, before you
 trust a scheduled pass.
 
@@ -194,9 +194,9 @@ trust a scheduled pass.
 - The plugin reads tool arguments as OpenCode's documentation and SDK types show them: V1's
   `args.filePath`, V2's `input.filePath` for `read`. V2's permissions page names its edit tools
   `edit`, `write` and `patch`, where V1 has `apply_patch`; on V2 the plugin lints after all four
-  names. No page names either CLI's patch argument, and the plugin assumes `patchText`, nor
-  V2's arguments for `write` and `edit`, where it assumes V1's `filePath`. If one differs, those
-  edits go unlinted and the commit gate still catches them.
+  names. No page read 2026-11-28 names either CLI's patch argument (the plugin assumes
+  `patchText`) or V2's arguments for `write` and `edit` (it assumes V1's `filePath`). If one
+  differs, those edits go unlinted and the commit gate still catches them.
 - V2's `session.compaction.ended` appears in no documentation page, only in the type declarations
   of OpenCode's client package (see Sources). A V2 server ignores an event name it does not know,
   with a warning in its log, so if that name changes the stub stops without an error.
