@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compaction hook (Claude Code and Codex PostCompact, Gemini CLI PreCompress,
-# Cursor preCompact, OpenCode session.compacted, Pi session_compact): persist
+# Cursor preCompact, OpenCode session.compacted or session.compaction.ended,
+# Pi session_compact): persist
 # one idempotent, size-capped stub per session into
 # 20-projects/_logs/ so a compaction's material is recoverable even when no
 # summary was generated (Claude Code issue #34556: compactions can persist

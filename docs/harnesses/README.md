@@ -39,10 +39,10 @@ says that in its `Live record:` line.
 - **Held:** a one-line break of any event name, matcher, handler, or the field that runs a hook
   and the script it names, fails a control required on every OS the harness runs on. What a
   command runs before the script (the interpreter, a path variable) is not held. A static config is held through the suite's wiring table, an adapter through a driver
-  that stands in for the harness's API. **Held (V1 plugin API)** means the OpenCode plugin's wiring
-  is held against the V1 plugin API it was written for. OpenCode's documentation now describes a
-  V2 API and says V1 implementations do not run in V2. Whether a current OpenCode loads this plugin
-  is not known: see [`opencode.md`](opencode.md).
+  that stands in for the harness's API. The OpenCode plugin is one file for OpenCode's two plugin
+  APIs, and a driver holds each half: V1 (the `opencode-ai` CLI, 1.18.29 or newer) and V2 (the
+  `@opencode/cli` CLI). Some of the V2 names it relies on come from OpenCode's SDK type
+  declarations rather than its documentation: see [`opencode.md`](opencode.md).
 - **Documented:** the template ships no hook wiring for the harness, and the suite holds what
   there is: Aider's two git settings, and for Hermes, which ships nothing in the box, the lint's
   `--ack-json` reply that its user-config snippet relies on.
@@ -54,7 +54,7 @@ says that in its `Live record:` line.
 | Gemini CLI | Held | `.gemini/settings.json` | Via `AGENTS.md` | Hook | Hook | Hidden from search only | `.agents/skills/` | Command mode | No: moves only with `GEMINI_CLI_HOME` |
 | Cursor | Held | `AGENTS.md` natively | Via `AGENTS.md` | Hook | Hook | Blocked except terminal and MCP | Both skill folders | Command mode | Unverified |
 | GitHub Copilot | Held | `AGENTS.md` natively | VS Code loads them; elsewhere via `AGENTS.md` | Hook | None | Guidance | Both skill folders | Command mode | No: kept by GitHub |
-| OpenCode | Held (V1 plugin API) | `AGENTS.md` natively | `opencode.json` loads them | Plugin (opt-in, V1 API) | Plugin (opt-in, V1 API) | `*.env` denied by default; the rest by the opt-in V1 plugin | Both skill folders | Command mode | None |
+| OpenCode | Held | `AGENTS.md` natively | `opencode.json` loads them | Plugin (opt-in, V1 and V2 APIs) | Plugin (opt-in, V1 and V2 APIs) | `*.env` denied by default on V1, asked on V2; the rest by the opt-in plugin | Both skill folders | Command mode | None |
 | Windsurf / Devin Desktop | Held | `AGENTS.md` natively | Via `AGENTS.md` | Hook | None | Denied (read hook) | Follow `SKILL.md` | Not covered | No setting found |
 | Aider | Documented | `.aider.conf.yml` | `.aider.conf.yml` | Commit gate only | None | Guidance | Follow `SKILL.md` | Not recommended | None |
 | Hermes Agent | Documented | `AGENTS.md` natively | Via `AGENTS.md` | Hook (user config) | None | Guidance | `.agents/skills/` (after trust) | Command mode, in a container | No: moves only with `HERMES_HOME` |
