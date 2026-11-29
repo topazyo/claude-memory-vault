@@ -25,7 +25,7 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
-## 1.9.2 — 2026-11-29
+## 1.9.2 — 2026-11-30
 
 One correction and two additions to the documentation, and two new controls in the suite. No
 hook, runner, rule, skill or plugin changes.
@@ -34,15 +34,16 @@ hook, runner, rule, skill or plugin changes.
 
 - **`docs/setup.md` no longer says `PROJECT-INDEX.md` is a Dataview query.** It is a
   hand-maintained table, as the note itself says. The 13 dashboards in `VAULT-INDEX.md` are the
-  Dataview queries, and the paragraph now names only that note.
+  Dataview queries. The paragraph now says that of `VAULT-INDEX.md` alone, and names
+  `PROJECT-INDEX.md` only to say it is a table.
 
 ### Added
 
 - `docs/customizing.md` §6, **Third-party skill packages: Obsidian Connectors**: what Obsidian's
-  skill package does in a vault like this one, as of 2026-11-29. Its Markdown skill writes notes
-  without `tier` or `type`, four of its seven skills run shell commands that the lint hook and
-  the read deny do not see, its Headless skill can sync and publish a vault off the machine, and
-  a claude-mode scheduled pass cannot run those commands.
+  skill package does in a vault like this one, as of 2026-11-29. Its Markdown skill teaches
+  frontmatter without `tier` or `type`, four of its seven skills run shell commands that the lint
+  hook and the read deny do not see, its Headless skill can sync and publish a vault off the
+  machine, and a claude-mode scheduled pass cannot run those commands through a shell tool.
 - `docs/customizing.md` §3, **Capturing web pages with Obsidian Web Clipper**: a Clipper template
   that gives each clip this vault's frontmatter, with what `vault-check.sh` reports when a clip's
   `tier`, `type` or `created` goes wrong.
@@ -55,8 +56,9 @@ hook, runner, rule, skill or plugin changes.
 ### Adopting this
 
 1. **Take `docs/setup.md`, `docs/customizing.md` and `.claude/scripts/run-tests.sh`.** Nothing a
-   pass, a hook or the commit gate does changes. If you edited setup.md's Dataview paragraph or
-   customizing.md, merge: one paragraph in setup.md, two new subsections in customizing.md.
+   pass, a hook or the commit gate does changes. If you edited setup.md's Dataview paragraph,
+   customizing.md or run-tests.sh, merge: one paragraph in setup.md, two new subsections in
+   customizing.md, one new block at the end of run-tests.sh's runners section.
 2. The shipped files this release touches are `docs/setup.md`, `docs/customizing.md` and
    `.claude/scripts/run-tests.sh`, plus `VERSION`, this file and `.claude/template-manifest`.
 

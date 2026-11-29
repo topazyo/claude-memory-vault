@@ -17477,11 +17477,11 @@ fi
 # surfaces, as it does plugins: snapshot_tree prunes .obsidian and then fences
 # .obsidian/themes and .obsidian/snippets by name, and steering_filter names
 # both folders and everything under them. These two controls sit at the end
-# of the section on purpose: a mutant of either line is caught first by any
-# earlier control that already reaches it.
+# of the section on purpose: in a run of this section, a mutant of any of
+# those lines fails an earlier control first, if one already reaches it.
 of="$TMP/obsidian-fence"
-if [ -e "$of" ]; then
-  bad "the themes/snippets fence fixture already existed before this control made it: $of"
+if [ -e "$of" ] || [ -e "$of.snap" ]; then
+  bad "the themes/snippets fence fixture or its snapshot already existed before this control made it: $of"
 else
   mkdir -p "$of/.obsidian/themes/T" "$of/.obsidian/snippets" "$of/10-daily"
   printf 'body { color: red; }\n' > "$of/.obsidian/themes/T/theme.css"
@@ -17493,6 +17493,7 @@ else
     snapshot_tree "$of" "$of.snap" )
   ran obsidian-fence-themes
   of_fail=""
+  [ -f "$of/.obsidian/appearance.json" ] && [ -f "$of/.obsidian/graph.json" ] || of_fail="$of_fail the fixture's appearance.json or graph.json was not made;"
   grep -q '10-daily/x\.md' "$of.snap" 2>/dev/null || of_fail="$of_fail the fixture note 10-daily/x.md is not in the snapshot, so the snapshot did not run;"
   grep -q 'themes/T/theme\.css' "$of.snap" 2>/dev/null || of_fail="$of_fail expected .obsidian/themes/T/theme.css, not listed;"
   grep -q 'snippets/s\.css' "$of.snap" 2>/dev/null || of_fail="$of_fail expected .obsidian/snippets/s.css, not listed;"

@@ -227,8 +227,8 @@ Notes that never set `contradicts` do not appear. That is the whole cost of addi
 ### Capturing web pages with Obsidian Web Clipper
 
 Obsidian Web Clipper is a free browser extension that saves a web page into your vault as a note.
-A Clipper template can give each clip this vault's frontmatter as it is saved. As of 2026-11-29,
-Clipper 1.8.6:
+A Clipper template can give each clip this vault's frontmatter as it is saved. These steps were
+read from the source of Clipper 1.8.6, released on 2026-11-29, and not run in the extension:
 
 1. In the Clipper's settings, click **New template**. A new template starts with no properties
    and saves to `Clippings`. The **Default** template has properties of its own,
@@ -261,13 +261,12 @@ Clipper 1.8.6:
    use it.
 5. The template fills the keys in; it enforces nothing. `vault-check.sh` is what checks a clip,
    and the commit gate runs it if you have turned it on. A clip whose `tier` or `type` was deleted
-   fails C2 or C3, and one whose `tier` or `type` was emptied fails C6 or C7. Nothing flags an
-   empty `created` (it passes), so keep `created` and its filtered value in the template; a
-   `created` holding the unfiltered date and time fails C4, quoted or not. The lint hook does not
-   see a clip, because the Clipper's save is not an agent's Write or Edit.
-6. Removing clutter from a page is no defence against instructions planted in it. A clip is an
-   untrusted capture like anything else in `01-inbox/`, and `.claude/rules/untrusted-captures.md`
-   applies to it.
+   fails C2 or C3, and one whose `tier` or `type` was emptied fails C6 or C7. `vault-check.sh`
+   does not flag an empty `created` (it passes), so keep `created` and its filtered value in the
+   template; a `created` holding the unfiltered date and time fails C4, quoted or not. The lint
+   hook does not see a clip, because the Clipper's save is not an agent's Write or Edit.
+6. A clip is an untrusted capture like anything else in `01-inbox/`: instructions planted in a
+   page arrive with it, and `.claude/rules/untrusted-captures.md` applies to it.
 
 ---
 
@@ -431,9 +430,9 @@ Cursor and GitHub Copilot among them. For Claude Code it gives
 `claude plugin marketplace add obsidianmd/obsidian-skills` and then
 `claude plugin install obsidian@obsidian-skills`, which installs the `obsidian` plugin from
 `obsidianmd/obsidian-skills`. At commit `9c9560a` that plugin is version 1.2.3 and holds seven
-skills; the other install routes on the page were not checked. None of the seven sets
-`disable-model-invocation`, so an agent may load any of them without being asked. Know four
-things before you install it for an agent that works in this vault:
+skills and no hook or MCP server; the other install routes on the page were not checked. None of
+the seven sets `disable-model-invocation`, so an agent may load any of them without being asked.
+Know four things before you install it for an agent that works in this vault:
 
 - **Note shape.** `obsidian-markdown` asks to be used "when working with .md files in Obsidian".
   It teaches frontmatter with `title`, `tags` and `aliases`, without `tier` or `type`, and one of
@@ -441,22 +440,24 @@ things before you install it for an agent that works in this vault:
   its way fails `vault-check.sh` with C2 and C3 until it has `tier` and `type`.
 - **Shell commands go unseen.** Four of the seven work by running commands in a shell:
   `obsidian-cli`, `obsidian-headless`, `defuddle` and `knap`. Three of those offer to install
-  their tool with `npm install -g`. In Claude Code the lint hook runs after the Write and Edit
-  tools, and the read deny for `.env` and `secrets/` is three `Read(...)` rules; none of them
-  stops a shell command from reading or writing those files (`.claude/rules/security.md`). The
-  Obsidian CLI drives the running app, and can turn Restricted Mode off, install plugins and
-  themes, and run JavaScript inside Obsidian.
+  their tool with `npm install -g`. In Claude Code the lint hook runs only after the Write and
+  Edit tools, so a note a shell command writes is never linted, and the read deny for `.env` and
+  `secrets/` is three `Read(...)` rules, which do not stop a shell command from reading or
+  writing those files (`.claude/rules/security.md`). The Obsidian CLI drives the running app, and
+  can turn Restricted Mode off, install plugins and themes, and run JavaScript inside Obsidian.
 - **Vault content can leave the machine.** Once you set it up (`ob sync-setup`,
   `ob publish-setup`), `obsidian-headless` syncs and publishes a vault through Obsidian's
   services. `.claude/rules/security.md` allows no vault content to an external service without
   your approval.
 - **Scheduled passes.** A claude-mode pass runs with no shell tool and with hooks off, so the four
-  command-running skills cannot run their commands there. A command-mode pass is as shell-free as
-  the sandbox you confirmed with `VAULT_ALLOW_UNENFORCED_TOOLS=1`. Whether a plugin's skill text
-  loads into a pass at all was not measured.
+  command-running skills cannot run their commands there through a shell tool, and none of the
+  seven uses inline command expansion. A command-mode pass is as shell-free as the sandbox you
+  confirmed with `VAULT_ALLOW_UNENFORCED_TOOLS=1`. Whether a plugin's skill text loads into a
+  pass at all was not measured.
 
-The same help page describes installing by hand, by copying the skill folders you choose, which
-lets you leave out the four that run commands.
+The same help page describes installing by hand, by copying the folders in
+`plugins/obsidian/skills/` into an agent's skills folder. Copying only some of them lets you
+leave out the four that run commands.
 
 ---
 
