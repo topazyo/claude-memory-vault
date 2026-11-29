@@ -4695,8 +4695,9 @@ printf '\n=== scheduled runners (fake claude) ===\n'
 
 # The day every fake agent names its dream journal by, and every check looks
 # for. Fixed, not the clock: a run that crosses midnight once wrote one day's
-# journal and looked for the next day's (1.9.1), and a fixed day that is not
-# today makes any journal-name check still reading the clock fail on every run.
+# journal and looked for the next day's (1.9.1), and with a fixed day that is
+# not today, a check that still looks for a journal by the clock's date finds
+# none, on every run.
 FAKE_DAY=2001-02-03
 export FAKE_DAY
 
@@ -15233,7 +15234,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   expect_rc "dream-pass: a pass deletes a journal, writes today's, then hangs -> VIOLATION" 2 \
     "$(runner dream-pass.sh dream-delete-hang DREAM_PASS_TIMEOUT=2)"
   if grep -q 'dream-old.md is not a regular file' "$RV_LOG" \
-     && [ -n "$(git -C "$RV" status --porcelain -- "$dd_j")" ] \
+     && [ -f "$RV/$dd_j" ] && [ -n "$(git -C "$RV" status --porcelain -- "$dd_j")" ] \
      && ! grep -qF "${dd_j##*/}" "$CASE_STATE/dream-pass.uncommitted" 2>/dev/null; then
     ok "a timed-out dream pass that deleted a journal is reported and records nothing"
   else
@@ -15628,10 +15629,11 @@ if [ "$RV_GIT" -eq 1 ]; then
   # GIT_LITERAL_PATHSPECS=1 from the environment too, because check-ignore
   # refuses it and a refusal must not read as "not ignored".
   expect_rc "dream-pass: git ignores the journal -> OK" 0 "$(runner dream-pass.sh ignoredjournal GIT_LITERAL_PATHSPECS=1)"
-  if [ "$(git -C "$RV" rev-parse HEAD)" = "$cj_head" ] && grep -q 'is ignored by git, so it was not committed' "$RV_LOG"; then
+  if [ "$(git -C "$RV" rev-parse HEAD)" = "$cj_head" ] && grep -q 'is ignored by git, so it was not committed' "$RV_LOG" \
+     && [ -f "$RV/20-projects/_logs/dream-$FAKE_DAY-ignored.md" ]; then
     ok "an ignored journal is not committed, and the log notes it"
   else
-    bad "an ignored journal was committed, or not noted"
+    bad "an ignored journal was committed, not noted, or not written under FAKE_DAY's name"
   fi
   cp "$TMP/exclude-before" "$RV/.git/info/exclude"
   rm -f "$RV/20-projects/_logs/dream-$FAKE_DAY-ignored.md"

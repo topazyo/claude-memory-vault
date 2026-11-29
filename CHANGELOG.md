@@ -27,24 +27,26 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ## 1.9.1 — 2026-11-29
 
-A fix to the control suite and three corrections to the documentation. No hook, runner, rule,
-skill or plugin changes.
+Two fixes to the control suite and three corrections to the documentation. No hook, runner,
+rule, skill or plugin changes.
 
 ### Fixed
 
 - **The runners section's journal checks no longer fail when a run crosses midnight.** The suite's
-  fake agent named each dream journal by the date at the moment it ran, while the checks took
-  their date once, at the start of the block that tests the runners' commits. A Windows CI run
-  that crossed 00:00 UTC had the fake write the new day's journal while the checks looked for the
-  old day's, and five controls failed. Both now take one fixed day, `FAKE_DAY`, set at the top of
-  the section. It is not today's date on purpose, so a journal-name check that still reads the
-  clock fails on every run, not only across midnight. The runners never read a journal's date
-  (the dream runner commits any `dream-*.md`), so no runner changed. The retention section's own
-  dates still come from the clock; this fix does not cover them.
+  fake agent named each dream journal by the date at the moment it ran, while the checks that
+  failed took their date once, at the start of the block that tests the runners' commits. A
+  Windows CI run that crossed 00:00 UTC had the fake write the new day's journal while those
+  checks looked for the old day's, and five controls failed. The fake and the checks that name
+  its journals now take one fixed day, `FAKE_DAY`, set at the top of the section. It is not
+  today's date on purpose, so a check that still looks for a journal by the clock's date finds
+  none, on every run, not only across midnight. The dream runner never reads a journal's date (it
+  commits any `dream-*.md`), so no runner changed. The retention section's own dates still come
+  from the clock; this fix does not cover them.
 - **The check that a timed-out dream pass records nothing now also checks the journal was
-  written.** It asked only that the journal's name be absent from the runner's record, so it
-  passed whenever that name was wrong. It now also asks that the journal the pass appended to is
-  there, modified, under the same name.
+  written.** Its journal leg asked only that the journal's name be absent from the runner's
+  record, so it passed whenever that name was wrong. It now also asks that the journal the pass
+  appended to is there, modified, under the same name. The check that git-ignored journals are
+  not committed now also asks that the ignored journal is there under that day's name.
 
 ### Changed
 
