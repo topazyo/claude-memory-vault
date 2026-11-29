@@ -27,7 +27,7 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ## 1.9.1 — 2026-11-29
 
-Two fixes to the control suite and three corrections to the documentation. No hook, runner,
+Three fixes to the control suite and three corrections to the documentation. No hook, runner,
 rule, skill or plugin changes.
 
 ### Fixed
@@ -45,8 +45,10 @@ rule, skill or plugin changes.
 - **The check that a timed-out dream pass records nothing now also checks the journal was
   written.** Its journal leg asked only that the journal's name be absent from the runner's
   record, so it passed whenever that name was wrong. It now also asks that the journal the pass
-  appended to is there, modified, under the same name. The check that git-ignored journals are
-  not committed now also asks that the ignored journal is there under that day's name.
+  appended to is there, modified, under the same name.
+- **The check that a git-ignored journal is not committed now also checks the journal was
+  written.** It asked only that nothing was committed and that the log said why. It now also asks
+  that the ignored journal is there under `FAKE_DAY`'s name.
 
 ### Changed
 
