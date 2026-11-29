@@ -25,6 +25,43 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.9.2 — 2026-11-29
+
+One correction and two additions to the documentation, and two new controls in the suite. No
+hook, runner, rule, skill or plugin changes.
+
+### Fixed
+
+- **`docs/setup.md` no longer says `PROJECT-INDEX.md` is a Dataview query.** It is a
+  hand-maintained table, as the note itself says. The 13 dashboards in `VAULT-INDEX.md` are the
+  Dataview queries, and the paragraph now names only that note.
+
+### Added
+
+- `docs/customizing.md` §6, **Third-party skill packages: Obsidian Connectors**: what Obsidian's
+  skill package does in a vault like this one, as of 2026-11-29. Its Markdown skill writes notes
+  without `tier` or `type`, four of its seven skills run shell commands that the lint hook and
+  the read deny do not see, its Headless skill can sync and publish a vault off the machine, and
+  a claude-mode scheduled pass cannot run those commands.
+- `docs/customizing.md` §3, **Capturing web pages with Obsidian Web Clipper**: a Clipper template
+  that gives each clip this vault's frontmatter, with what `vault-check.sh` reports when a clip's
+  `tier`, `type` or `created` goes wrong.
+- Two controls at the end of the runners section. `obsidian-fence-themes`: the fence snapshot
+  lists files under `.obsidian/themes/` and `.obsidian/snippets/`, and not `appearance.json` or
+  `graph.json`. `obsidian-steer-themes`: the steering filter names a theme, a snippet and both
+  bare folders, and not those two files or a daily note. No suite line named either folder
+  before.
+
+### Adopting this
+
+1. **Take `docs/setup.md`, `docs/customizing.md` and `.claude/scripts/run-tests.sh`.** Nothing a
+   pass, a hook or the commit gate does changes. If you edited setup.md's Dataview paragraph or
+   customizing.md, merge: one paragraph in setup.md, two new subsections in customizing.md.
+2. The shipped files this release touches are `docs/setup.md`, `docs/customizing.md` and
+   `.claude/scripts/run-tests.sh`, plus `VERSION`, this file and `.claude/template-manifest`.
+
+---
+
 ## 1.9.1 — 2026-11-29
 
 Three fixes to the control suite and three corrections to the documentation. No hook, runner,
