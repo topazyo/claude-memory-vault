@@ -430,9 +430,9 @@ Cursor and GitHub Copilot among them. For Claude Code it gives
 `claude plugin marketplace add obsidianmd/obsidian-skills` and then
 `claude plugin install obsidian@obsidian-skills`, which installs the `obsidian` plugin from
 `obsidianmd/obsidian-skills`. At commit `9c9560a` that plugin is version 1.2.3 and holds seven
-skills and no hook or MCP server; the other install routes on the page were not checked. None of
-the seven sets `disable-model-invocation`, so an agent may load any of them without being asked.
-Know four things before you install it for an agent that works in this vault:
+skill folders and no hook or MCP server; the other install routes on the page were not checked.
+None of the seven sets `disable-model-invocation`, so an agent may load any of them without being
+asked. Know four things before you install it for an agent that works in this vault:
 
 - **Note shape.** `obsidian-markdown` asks to be used "when working with .md files in Obsidian".
   It teaches frontmatter with `title`, `tags` and `aliases`, without `tier` or `type`, and one of

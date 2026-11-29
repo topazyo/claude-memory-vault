@@ -41,9 +41,9 @@ hook, runner, rule, skill or plugin changes.
 
 - `docs/customizing.md` §6, **Third-party skill packages: Obsidian Connectors**: what Obsidian's
   skill package does in a vault like this one, as of 2026-11-29. Its Markdown skill teaches
-  frontmatter without `tier` or `type`, four of its seven skills run shell commands that the lint
-  hook and the read deny do not see, its Headless skill can sync and publish a vault off the
-  machine, and a claude-mode scheduled pass cannot run those commands through a shell tool.
+  frontmatter without `tier` or `type`, four of its skills, out of seven, run shell commands that
+  the lint hook and the read deny do not see, its Headless skill can sync and publish a vault off
+  the machine, and a claude-mode scheduled pass cannot run those commands through a shell tool.
 - `docs/customizing.md` §3, **Capturing web pages with Obsidian Web Clipper**: a Clipper template
   that gives each clip this vault's frontmatter, with what `vault-check.sh` reports when a clip's
   `tier`, `type` or `created` goes wrong.
