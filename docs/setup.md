@@ -112,9 +112,10 @@ first push, not after.
    files as Obsidian itself. Install only the plugins you have decided to trust. Dataview is the
    one this vault needs.
 
-**Dataview is required.** Every dashboard in `30-knowledge/moc/VAULT-INDEX.md` and
-`30-knowledge/moc/PROJECT-INDEX.md` is a Dataview query. Until the plugin is enabled, those notes
-render as empty code blocks or as raw query text. They are not broken; they are unpowered.
+**Dataview is required.** Every dashboard in `30-knowledge/moc/VAULT-INDEX.md` is a Dataview
+query. Until the plugin is enabled, that note renders them as empty code blocks or as raw query
+text. It is not broken; it is unpowered. (`30-knowledge/moc/PROJECT-INDEX.md` is a
+hand-maintained table, not a query.)
 
 Restart Obsidian (or use **Reload app without saving**) after enabling, then open `VAULT-INDEX.md`
 and confirm you see tables rather than code fences.

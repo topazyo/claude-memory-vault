@@ -224,6 +224,50 @@ SORT last_reviewed ASC
 
 Notes that never set `contradicts` do not appear. That is the whole cost of adding a key.
 
+### Capturing web pages with Obsidian Web Clipper
+
+Obsidian Web Clipper is a free browser extension that saves a web page into your vault as a note.
+A Clipper template can give each clip this vault's frontmatter as it is saved. These steps were
+read from the source of Clipper 1.8.6, released on 2026-11-29, and not run in the extension:
+
+1. In the Clipper's settings, click **New template**. A new template starts with no properties
+   and saves to `Clippings`. The **Default** template has properties of its own,
+   `created: {{date}}` among them, so build a new one rather than editing that one. A new template
+   goes to the top of the list, and a clip uses the first template in the list unless another
+   template's trigger matches the page or you pick another in the popup, so keep this one at the
+   top.
+2. Set **Behavior** to **Create new note** and **Note location** to `01-inbox`.
+3. Under **Properties**, use **+ Add property** for each of these names and values:
+   - `title`: `{{title}}`
+   - `tier`: `short`
+   - `type`: `reference`
+   - `status`: `active`
+   - `tags`: `tier/short`
+   - `created`: `{{date|date:"YYYY-MM-DD"}}` (`{{date}}` alone is a date and time,
+     `YYYY-MM-DDTHH:mm:ssZ`)
+   - `source`: `{{url}}`
+
+   With the Clipper's built-in property types, `tags` is a **List**, `created` a **Date**, and a
+   name that has no type yet is **Text**. A type you set earlier is kept, so check in the
+   Clipper's property types that `tags` is List, `created` is Date or Text, and `tier`, `type`,
+   `status`, `title` and `source` are Text. A Text property with a value is written in double
+   quotes, `tier: "short"`. On 2026-11-29 and 2026-11-30, notes written by hand in the shape this
+   template gives, every value filled in, with `tags` a list or quoted text and `created` bare or
+   quoted, passed `vault-check.sh`; they were not written by the extension. Two other shapes fail: a `tier` or
+   `type` left empty is written bare, `tier:`, and one stored as a List is written as a list;
+   `vault-check.sh` reads both as empty, C6 or C7.
+4. Leave the interpreter off. It stays off until you turn on **Enable interpreter**, and when it
+   runs it sends the page context to the model provider you chose, so pick a local model if you
+   use it.
+5. The template fills the keys in; it enforces nothing. `vault-check.sh` is what checks a clip,
+   and the commit gate runs it if you have turned it on. A clip whose `tier` or `type` was deleted
+   fails C2 or C3, and one whose `tier` or `type` was emptied fails C6 or C7. `vault-check.sh`
+   does not flag an empty `created` (it passes), so keep `created` and its filtered value in the
+   template; a `created` holding the unfiltered date and time fails C4, quoted or not. The lint
+   hook does not see a clip, because the Clipper's save is not an agent's Write or Edit.
+6. A clip is an untrusted capture like anything else in `01-inbox/`: instructions planted in a
+   page arrive with it, and `.claude/rules/untrusted-captures.md` applies to it.
+
 ---
 
 ## 4. Writing your own Dataview query
@@ -378,6 +422,43 @@ own `.cmd` wrapper anyway:
   nothing while reporting success.
 - Task health is `LastTaskResult` plus a log on disk — **never `State`**. A task sits `Ready` for
   weeks while every run dies on startup.
+
+### Third-party skill packages: Obsidian Connectors
+
+As of 2026-11-29, Obsidian's help offers "Obsidian Connectors" for many agents, Claude, ChatGPT,
+Cursor and GitHub Copilot among them. For Claude Code it gives
+`claude plugin marketplace add obsidianmd/obsidian-skills` and then
+`claude plugin install obsidian@obsidian-skills`, which installs the `obsidian` plugin from
+`obsidianmd/obsidian-skills`. At commit `9c9560a` that plugin is version 1.2.3 and holds seven
+skill folders and no hook or MCP server; the other install routes on the page were not checked.
+None of the seven sets `disable-model-invocation`, so an agent may load any of them without being
+asked. Know four things before you install it for an agent that works in this vault:
+
+- **Note shape.** `obsidian-markdown` asks to be used "when working with .md files in Obsidian".
+  It teaches frontmatter with `title`, `tags` and `aliases`, without `tier` or `type`, and one of
+  its examples uses `status: in-progress`, which is not a status this vault uses. A note written
+  its way fails `vault-check.sh` with C2 and C3 until it has `tier` and `type`.
+- **Shell commands go unseen.** Four of the seven work by running commands in a shell:
+  `obsidian-cli`, `obsidian-headless`, `defuddle` and `knap`. Three of those offer to install
+  their tool with `npm install -g`. In Claude Code the lint hook runs only after the Write and
+  Edit tools, so the hook never lints a note a shell command writes, and the read deny for
+  `.env` and `secrets/` is three `Read(...)` rules, which do not stop a shell command from
+  reading or writing those files (`.claude/rules/security.md`). The Obsidian CLI drives the
+  running app, and can turn Restricted Mode off, install plugins and themes, and run JavaScript
+  inside Obsidian.
+- **Vault content can leave the machine.** Once you set it up (`ob sync-setup`,
+  `ob publish-setup`), `obsidian-headless` syncs and publishes a vault through Obsidian's
+  services. `.claude/rules/security.md` allows no vault content to an external service without
+  your approval.
+- **Scheduled passes.** A claude-mode pass runs with no shell tool and with hooks off, so the four
+  command-running skills cannot run their commands there through a shell tool, and none of the
+  seven uses inline command expansion. A command-mode pass is as shell-free as the sandbox you
+  confirmed with `VAULT_ALLOW_UNENFORCED_TOOLS=1`. Whether a plugin's skill text loads into a
+  pass at all was not measured.
+
+The same help page describes installing by hand, by copying the folders in
+`plugins/obsidian/skills/` into an agent's skills folder. Copying only some of them lets you
+leave out the four that run commands.
 
 ---
 

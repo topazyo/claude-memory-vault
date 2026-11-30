@@ -17473,6 +17473,49 @@ else
   bad "a runner wrote into the decoy vault: $(find "$DECOY" -type f | tr '\n' ' ')"
 fi
 
+# The runner library treats Obsidian themes and CSS snippets as steering
+# surfaces, as it does plugins: snapshot_tree prunes .obsidian and then fences
+# .obsidian/themes and .obsidian/snippets by name, and steering_filter names
+# both folders and everything under them. These two controls sit at the end
+# of the section on purpose: in a run of this section, a mutant of any of
+# those lines fails an earlier control first, if one already reaches it.
+of="$TMP/obsidian-fence"
+if [ -e "$of" ] || [ -e "$of.snap" ]; then
+  bad "the themes/snippets fence fixture or its snapshot already existed before this control made it: $of"
+else
+  mkdir -p "$of/.obsidian/themes/T" "$of/.obsidian/snippets" "$of/10-daily"
+  printf 'body { color: red; }\n' > "$of/.obsidian/themes/T/theme.css"
+  printf '.x { display: none; }\n' > "$of/.obsidian/snippets/s.css"
+  printf '{"cssTheme":"T"}\n' > "$of/.obsidian/appearance.json"
+  printf '{"showTags":true}\n' > "$of/.obsidian/graph.json"
+  printf -- '---\ntier: short\ntype: daily\n---\nx\n' > "$of/10-daily/x.md"
+  ( . "$RV/.claude/scripts/lib/runner-common.sh"
+    snapshot_tree "$of" "$of.snap" )
+  ran obsidian-fence-themes
+  of_fail=""
+  [ -f "$of/.obsidian/appearance.json" ] && [ -f "$of/.obsidian/graph.json" ] || of_fail="$of_fail the fixture's appearance.json or graph.json was not made;"
+  grep -q '10-daily/x\.md' "$of.snap" 2>/dev/null || of_fail="$of_fail the fixture note 10-daily/x.md is not in the snapshot, so the snapshot did not run;"
+  grep -q 'themes/T/theme\.css' "$of.snap" 2>/dev/null || of_fail="$of_fail expected .obsidian/themes/T/theme.css, not listed;"
+  grep -q 'snippets/s\.css' "$of.snap" 2>/dev/null || of_fail="$of_fail expected .obsidian/snippets/s.css, not listed;"
+  grep -q 'appearance\.json' "$of.snap" 2>/dev/null && of_fail="$of_fail expected no .obsidian/appearance.json, listed;"
+  grep -q 'graph\.json' "$of.snap" 2>/dev/null && of_fail="$of_fail expected no .obsidian/graph.json, listed;"
+  if [ -z "$of_fail" ]; then
+    ok "the fence snapshot lists files under .obsidian/themes and .obsidian/snippets, and not appearance.json or graph.json"
+  else
+    bad "the fence snapshot of .obsidian is wrong --$of_fail snapshot .obsidian lines: [$(grep '\.obsidian' "$of.snap" 2>/dev/null | tr '\n' '|')]"
+  fi
+fi
+os_out="$( . "$RV/.claude/scripts/lib/runner-common.sh"
+  printf '.obsidian/themes/t/theme.css\n.obsidian/snippets/s.css\n.obsidian/themes\n.obsidian/snippets\n.obsidian/appearance.json\n.obsidian/graph.json\n10-daily/2001-02-03.md\n' \
+    | STEERING_IMPORTS_FILE= steering_filter )"
+ran obsidian-steer-themes
+os_want="$(printf '.obsidian/themes/t/theme.css\n.obsidian/snippets/s.css\n.obsidian/themes\n.obsidian/snippets')"
+if [ "$os_out" = "$os_want" ]; then
+  ok "the steering filter names a theme, a snippet and both bare folders, and not appearance.json, graph.json or a daily note"
+else
+  bad "the steering filter's themes/snippets answer is wrong -- expected [$(printf '%s' "$os_want" | tr '\n' '|')], got [$(printf '%s' "$os_out" | tr '\n' '|')]"
+fi
+
 fi  # section runners
 
 # ------------------------------------------------------- vault-retention.sh --
