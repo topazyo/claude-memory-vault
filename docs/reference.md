@@ -113,8 +113,9 @@ on macOS and Linux, and neither is tied to Claude Code: any harness can call the
 Claude-Code-only event and is **opt-in**, so the shipped settings register it nowhere and a
 default session starts no process for it. [`docs/setup.md`](setup.md) has the snippet that turns
 it on. **All three always exit 0**, so none can block a tool call or fail a
-session. Their output is advisory: stderr text that the harness surfaces, plus an append-only log
-under `.claude/logs/` (gitignored).
+session. Their output is advisory: text on stderr, plus an append-only log under `.claude/logs/`
+(gitignored). Claude Code does not show Claude the stderr of a hook that exits 0, so the lint can
+also pass its finding to Claude as context (`VAULT_LINT_CONTEXT`, § 3.1).
 
 ### 3.1 `vault-lint.sh` — advisory lint
 
@@ -127,6 +128,7 @@ under `.claude/logs/` (gitignored).
 | stdin (no arguments) | Hook JSON only. With a terminal on stdin it prints usage instead of waiting, but an open pipe that never closes is read until the caller's timeout, so anything that is not a JSON hook should pass paths as arguments |
 | Input shapes | `tool_input.file_path` / `tool_input.path` (Claude Code, Gemini CLI, Copilot PascalCase events, Hermes); top-level `file_path` / `path` (Cursor); `tool_info.file_path` (Windsurf); `toolArgs.path` / `toolArgs.file_path`, as an object, or as a JSON string when `jq` is installed (Copilot camelCase events). Patch text in `tool_input.command`, `tool_input.patch` or `tool_input.patchText` (Codex `apply_patch`, OpenCode, Hermes `patch`): every `*** Add File:`, `*** Update File:` and `*** Move to:` header is linted, `*** Delete File:` is not. A relative path that does not resolve from the current directory is resolved against the payload's `cwd`, then the vault root |
 | `--ack-json` | First argument only. Prints `{}` on stdout before exiting, for Hermes, which reads hook stdout as JSON. Everything else wants stdout empty |
+| `VAULT_LINT_CONTEXT=1` | An environment variable, set on the registered command. When the note just written has a defect (no frontmatter, no `tier`, no `type`, or an invisible character), hook mode prints one JSON line on stdout that Claude Code adds to Claude's context. A check that could not run is not a defect and stays on stderr and in the log. The shipped `.claude/settings.json` sets it. Ignored with file arguments or `--ack-json` |
 | Writes | Nothing. Read-only against the note. |
 | Logs | `.claude/logs/vault-lint.log` — one `OK:` or `CONFORMANCE:` line per checked file |
 | Exit | Always 0 |
@@ -1149,6 +1151,13 @@ runner also names a leftover `index.lock`, and the log still lists, under `VIOLA
 the pass wrote outside its allowed areas, and any note it wrote that someone was already
 editing, before it was stopped.
 
+**What a pass used.** A claude-mode pass logs one `USAGE:` line in its runner's log, unless it ended
+before its output could be read, as when a signal interrupted it. The line gives how the pass ended, its turns, its cost and its tokens, read from the
+stream's last `result` event, or says that the stream had none, as when the watchdog stopped the
+pass. The agent files' `maxTurns` does not cap a pass: Claude Code 2.1.336 ran a test agent with
+`maxTurns: 1` under `claude -p --agent` for five turns, while `--max-turns 1` on the command line
+stopped it. So the runner's timeout is what bounds a pass.
+
 Every session a claude-mode pass ran under is appended to `runner-sessions.tsv` in the state
 directory, with the time, the runner and whether the stream's init event confirmed the id, so a
 later capture of Claude Code sessions can leave the runners' own out. That includes a pass
@@ -2098,7 +2107,8 @@ Neither agent is given a shell, so each runner writes the history its agent read
 `git log --oneline -10`, the long-tier changes committed between the last commit with a
 `Vault-Pass: promotion` trailer and HEAD (a `--stat` summary and the first 400 lines of the
 diff), the long-tier changes nobody has committed yet (their `git status --short` lines and the
-first 400 lines of their diff), the notes an earlier promotion pass left uncommitted that this run
+first 400 lines of their diff; after either diff, a `[cut: N more line(s) not shown]` line when it
+was longer), the notes an earlier promotion pass left uncommitted that this run
 adopted, when there are any, and `git status --short` for the whole vault. A note someone
 committed therefore never looks like work in progress. The runner removes the file first and
 refuses to start with exit 1 when it cannot write a new one, so the agent never reads an earlier
@@ -2653,7 +2663,7 @@ can point at what established it). A vivid one-off is not a standard.
 | --- | --- |
 | Cadence | Scheduled; nightly or daily is typical (`dream-pass.sh` / `.cmd`) |
 | Tools | Read, Glob, Grep, Write. No shell and no skills, and in claude mode the runner also passes `--disallowedTools Bash PowerShell Monitor` |
-| Model | `sonnet`, `maxTurns: 40`, no `memory:` key (memory loads into later passes, so an unattended agent gets none). Claude Code's own memory folder is pointed at `90-auto-memory/.pass-agent/` for a claude-mode pass (§ 4.3, the dream and promotion runners' **Write fence**) |
+| Model | `sonnet`, `maxTurns: 40` (does not cap a scheduled pass, see **What a pass used** in § 4.3), no `memory:` key (memory loads into later passes, so an unattended agent gets none). Claude Code's own memory folder is pointed at `90-auto-memory/.pass-agent/` for a claude-mode pass (§ 4.3, the dream and promotion runners' **Write fence**) |
 | Writes | **Exactly one file**: `20-projects/_logs/dream-<YYYY-MM-DD>.md`, fenced by `dream-pass.sh` |
 | Never | Modifies, stamps, or deletes an existing note |
 
@@ -2706,7 +2716,7 @@ to re-run or synthesize to close it: closing a gap is the owner's call.
 | --- | --- |
 | Cadence | Weekly (`promotion-pass.sh` / `.cmd`) |
 | Tools | Read, Glob, Grep, Write, Edit. No shell and no skills, and in claude mode the runner also passes `--disallowedTools Bash PowerShell Monitor` |
-| Model | `sonnet`, `maxTurns: 30`, no `memory:` key (memory loads into later passes, so an unattended agent gets none). Claude Code's own memory folder is pointed at `90-auto-memory/.pass-agent/` for a claude-mode pass (§ 4.3, the dream and promotion runners' **Write fence**) |
+| Model | `sonnet`, `maxTurns: 30` (does not cap a scheduled pass, see **What a pass used** in § 4.3), no `memory:` key (memory loads into later passes, so an unattended agent gets none). Claude Code's own memory folder is pointed at `90-auto-memory/.pass-agent/` for a claude-mode pass (§ 4.3, the dream and promotion runners' **Write fence**) |
 | Writes | New notes in `31-standards/` and `40-llm-wiki/wiki/` (never their `templates/`); a `20-projects/_logs/promotion-*.md` report, which holds its proposals |
 | Never | Changes, retires or stamps a long-tier note that was there before the pass, whoever wrote it; deletes or overwrites a note to resolve a conflict |
 
@@ -2737,8 +2747,9 @@ Safety constraints, all load-bearing:
 - **A note created from a template keeps `last_verified: ""`** unless the pass re-probed its claim.
 - **Only stamp, or propose a stamp for, what it actually re-probed.** A stamp applied without a
   probe is an unearned stamp that suppresses its own detection by every later pass.
-- **Spawned workers return status and a file path, never pasted content.** A path can be checked
-  against the filesystem; a paragraph cannot. This bounds hallucination structurally.
+- **Workers, where a harness lets the agent start any, return status and a file path, never pasted
+  content.** Under Claude Code it cannot start one. A path can be checked against the filesystem; a
+  paragraph cannot. This bounds hallucination structurally.
 - **Re-read each written note** to confirm `tier`/`type` conformance before calling it done.
 - **Conflicts are marked, not resolved.** When the new note replaces an old one on evidence it can
   point at, retiring the old one (`status: superseded` + `superseded_by`) is proposed in the report.

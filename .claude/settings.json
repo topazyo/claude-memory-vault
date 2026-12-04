@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}/.claude/hooks/vault-lint.sh\"",
+            "command": "VAULT_LINT_CONTEXT=1 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/vault-lint.sh\"",
             "shell": "bash",
             "timeout": 15
           }

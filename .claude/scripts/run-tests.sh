@@ -443,6 +443,71 @@ else
   if [ "$ack" = "{}" ] && [ -z "$noack" ]; then ok "--ack-json prints {} on stdout; without it stdout stays empty"
   else bad "--ack-json stdout -- with: '${ack}' without: '${noack}'"; fi
 
+  # VAULT_LINT_CONTEXT=1 (1.10.0): the defects of the note just written, as the
+  # JSON a Claude Code PostToolUse hook adds to Claude's context. One note per
+  # defect, because each is collected on a line of its own.
+  lc="$WORK/31-standards"
+  printf 'no frontmatter\n' > "$lc/ctx-nofence.md"
+  printf -- '---\ntype: standard\n---\nx\n' > "$lc/ctx-notier.md"
+  printf -- '---\ntier: long\n---\nx\n' > "$lc/ctx-notype.md"
+  printf -- '---\ntier: long\ntype: standard\n---\nhidden:\342\200\213\n' > "$lc/ctx-hidden.md"
+  printf -- '---\ntier: long\ntype: standard\n---\nx\n' > "$lc/ctx-clean.md"
+  ctx_lint() {  # ctx_lint <note> [VAR=value...] - the hook's stdout, in hook mode
+    local esc
+    esc=$(printf '%s' "$lc/$1" | sed 's|\\|\\\\|g')
+    shift
+    printf '{"tool_input":{"file_path":"%s"}}' "$esc" | env CLAUDE_PROJECT_DIR="$WORK" "$@" bash "$HOOK" 2>/dev/null
+  }
+  # The context text, or nothing when the line is not the JSON Claude Code reads.
+  ctx_text() {
+    if command -v jq >/dev/null 2>&1; then
+      printf '%s' "$1" | jq -r 'select(.hookSpecificOutput.hookEventName == "PostToolUse") | .hookSpecificOutput.additionalContext // empty' 2>/dev/null | tr -d '\r'
+    else
+      case "$1" in '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"'*'"}}') printf '%s' "$1" ;; esac
+    fi
+  }
+  ran lint-context
+  lc_bad=''
+  for lc_case in "nofence|missing YAML frontmatter" "notier|missing 'tier'" "notype|missing 'type'" "hidden|U+200B"; do
+    lc_out="$(ctx_text "$(ctx_lint "ctx-${lc_case%%|*}.md" VAULT_LINT_CONTEXT=1)")"
+    case "$lc_out" in *"${lc_case#*|}"*) ;; *) lc_bad="$lc_bad ${lc_case%%|*}[${lc_out:-<nothing>}]" ;; esac
+  done
+  if [ -z "$lc_bad" ]; then ok "VAULT_LINT_CONTEXT=1 passes each defect of a note to Claude as context"
+  else bad "VAULT_LINT_CONTEXT=1 context is missing or wrong --$lc_bad"; fi
+  # Silent without the variable, for a clean note, and for a caller that passes
+  # paths or --ack-json. Beside the case above, so silence here means something.
+  lc_bad=''
+  lc_out="$(ctx_lint ctx-notier.md)"; [ -z "$lc_out" ] || lc_bad="$lc_bad variable-off[$lc_out]"
+  lc_out="$(ctx_lint ctx-clean.md VAULT_LINT_CONTEXT=1)"; [ -z "$lc_out" ] || lc_bad="$lc_bad clean[$lc_out]"
+  lc_out="$(VAULT_LINT_CONTEXT=1 CLAUDE_PROJECT_DIR="$WORK" bash "$HOOK" "$lc/ctx-notier.md" 2>/dev/null)"
+  [ -z "$lc_out" ] || lc_bad="$lc_bad file-arguments[$lc_out]"
+  lc_out="$(printf '{"tool_input":{"file_path":"%s"}}' "$(printf '%s' "$lc/ctx-notier.md" | sed 's|\\|\\\\|g')" \
+    | VAULT_LINT_CONTEXT=1 CLAUDE_PROJECT_DIR="$WORK" bash "$HOOK" --ack-json 2>/dev/null)"
+  [ "$lc_out" = '{}' ] || lc_bad="$lc_bad ack-json[$lc_out]"
+  if [ -z "$lc_bad" ]; then ok "the lint prints no context without the variable, for a clean note, with file arguments or with --ack-json"
+  else bad "the lint printed context it should not --$lc_bad"; fi
+  # No scanner on the machine is not a defect of the note. PATH holds wrappers
+  # for what the hook runs, no perl, and a grep without -P, as on a bare macOS.
+  lc_bin="$WORK/ctx-bin"
+  mkdir -p "$lc_bin"
+  for lc_tool in awk sed date mkdir cat head tail tr paste dirname uname cut sort env bash cygpath; do
+    lc_real="$(command -v "$lc_tool" 2>/dev/null)" || continue
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$lc_real" > "$lc_bin/$lc_tool"
+  done
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -*P*) exit 2 ;; esac; done\nexec "%s" "$@"\n' "$(command -v grep)" > "$lc_bin/grep"
+  chmod +x "$lc_bin"/*
+  if (PATH="$lc_bin"; ! command -v perl >/dev/null 2>&1 && ! printf x | grep -qP x 2>/dev/null && printf x | grep -q x); then
+    ran lint-context-noscan
+    lc_err="$WORK/ctx-noscan.err"
+    lc_out="$(printf '{"tool_input":{"file_path":"%s"}}' "$(printf '%s' "$lc/ctx-clean.md" | sed 's|\\|\\\\|g')" \
+      | PATH="$lc_bin" VAULT_LINT_CONTEXT=1 CLAUDE_PROJECT_DIR="$WORK" "$BASH" "$HOOK" 2>"$lc_err")"
+    if [ -z "$lc_out" ] && grep -q 'SCAN DID NOT RUN' "$lc_err"; then ok "with no scanner the lint says so on stderr and passes Claude no defect"
+    else bad "no scanner -- stdout: '${lc_out}' stderr: $(tr '\n' '|' < "$lc_err" | cut -c1-300)"; fi
+  else
+    skip lint-context-noscan 'no scanner: a PATH without perl and grep -P could not be built here'
+  fi
+  rm -rf "$lc_bin" "$lc"/ctx-*.md
+
   # Mirrored skills are steering files too.
   mkdir -p "$WORK/.agents/skills/probe"
   printf -- '---\nname: probe\n---\nhidden:\342\200\213\n' > "$WORK/.agents/skills/probe/SKILL.md"
@@ -2167,6 +2232,29 @@ if [ -z "$il_hooks_bad" ]; then
   ok "the shipped settings.json still registers the lint and the compaction stub, naming scripts that ship"
 else
   bad "the shipped settings.json lost a hook it must keep --$il_hooks_bad"
+fi
+
+# The registered lint command asks for context (1.10.0). It is run, as Claude
+# Code runs it, rather than searched for the variable's name, which would still
+# be found where it could not work. Template only: a vault may register its own.
+if [ "${SUITE_IS_TEMPLATE:-0}" = 1 ]; then
+  sl="$TMP/settings-lint"
+  mkdir -p "$sl/.claude/hooks" "$sl/31-standards"
+  cp "$ROOT/.claude/hooks/vault-lint.sh" "$sl/.claude/hooks/"
+  chmod +x "$sl/.claude/hooks/vault-lint.sh"
+  printf -- '---\ntype: standard\n---\nx\n' > "$sl/31-standards/bad.md"
+  sl_cmd="$(sed -n 's/^ *"command": "\(.*vault-lint\.sh.*\)",*[[:space:]]*$/\1/p' "$ROOT/.claude/settings.json" | sed 's/\\"/"/g' | tr -d '\r')"
+  sl_out="$(printf '{"tool_input":{"file_path":"%s"}}' "$(printf '%s' "$sl/31-standards/bad.md" | sed 's|\\|\\\\|g')" \
+    | CLAUDE_PROJECT_DIR="$sl" bash -c "$sl_cmd" 2>/dev/null)"
+  ran tmpl-settings-lint-context
+  case "$sl_out" in
+    '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"'*"missing 'tier'"*'"}}')
+      ok "the registered lint command passes a note's defect to Claude as context" ;;
+    *) bad "the registered lint command passed Claude no context -- command [$sl_cmd] output [${sl_out:-<nothing>}]" ;;
+  esac
+  rm -rf "$sl"
+else
+  skip tmpl-settings-lint-context "VAULT_TEMPLATE_MAINTAINER is not 1, so this is taken to be a vault, which may register its own lint command"
 fi
 
 # Nothing in this suite ever ran the logger, and this change rewrote its body:
@@ -5296,7 +5384,17 @@ printf '\n=== scheduled runners: harness selection ===\n'
 
 REC="$TMP/record"
 rm -f "$REC.argv" "$REC.prompt"
+usage_lines() { cat "$RV/.claude/logs/dream-agent.log" 2>/dev/null | awk '/ USAGE: /{n++} END{print n+0}'; }
+ul_before="$(usage_lines)"
 expect_rc "claude mode (default): journal written -> OK" 0 "$(runner dream-pass.sh journal FAKE_RECORD="$REC")"
+# The fake's stream for this pass has no result event, so the line says so.
+ran usage-line-in-pass
+if [ "$(usage_lines)" = "$((ul_before + 1))" ] \
+   && [ "$(sed -n 's/.* USAGE: //p' "$RV/.claude/logs/dream-agent.log" | tail -n 1)" = 'no result event in the stream' ]; then
+  ok "a claude-mode dream pass logs one USAGE line"
+else
+  bad "a claude-mode dream pass logged $(( $(usage_lines) - ul_before )) USAGE lines, not 1 -- last: $(grep ' USAGE: ' "$RV/.claude/logs/dream-agent.log" 2>/dev/null | tail -n 1)"
+fi
 if grep -qx -- '--agent' "$REC.argv" 2>/dev/null && grep -qx 'dream-agent' "$REC.argv" \
    && grep -qx 'acceptEdits' "$REC.argv" && grep -qx -- '-p' "$REC.argv"; then
   ok "claude mode starts claude -p --agent dream-agent --permission-mode acceptEdits"
@@ -14129,6 +14227,32 @@ if [ "$RV_GIT" -eq 1 ]; then
   fi
   git -C "$RV" checkout -q -- "$pc_note"
 
+  # A diff longer than 400 lines says how many it left out, in both sections
+  # (1.10.0). The short diffs above carry no such line.
+  gs_short="$(awk '/^\[cut: /{n++} END{print n+0}' "$GIT_STATE" 2>/dev/null)"
+  gs_cut=31-standards/cut-fixture.md
+  { printf -- '---\ntier: long\ntype: standard\n---\n\nSee [[ARCH-INDEX]].\n'; seq 1 450; } > "$RV/$gs_cut"
+  git -C "$RV" add -- "$gs_cut"
+  git -C "$RV" commit -q --no-verify -m "a long human note" -- "$gs_cut"
+  seq 1001 1450 >> "$RV/$gs_cut"
+  new_case_state promotion-git-state-cut
+  expect_rc "promotion-pass: a pass after long long-tier diffs -> OK" 0 "$(RUNNER_NO_SETTLE=1 runner promotion-pass.sh summary)"
+  # Counted with stderr, as the runner saves it: under core.autocrlf, Git for
+  # Windows warns there about a note it would rewrite.
+  gs_want_c="[cut: $(( $(git -C "$RV" diff "$pc_commit" HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | awk 'END{print NR}') - 400 )) more line(s) not shown]"
+  gs_want_u="[cut: $(( $(git -C "$RV" diff HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | awk 'END{print NR}') - 400 )) more line(s) not shown]"
+  gs_got_c="$(awk '/^## Long-tier changes committed since the last promotion pass/{f=1;next} /^## /{f=0} f && /^\[cut: /' "$GIT_STATE" 2>/dev/null)"
+  gs_got_u="$(awk '/^## Uncommitted long-tier changes/{f=1;next} /^## /{f=0} f && /^\[cut: /' "$GIT_STATE" 2>/dev/null)"
+  ran git-state-cut
+  if [ "$gs_short" = 0 ] && [ "$gs_got_c" = "$gs_want_c" ] && [ "$gs_got_u" = "$gs_want_u" ]; then
+    ok "the git state file says how many lines of each long diff it left out, and nothing for a short one"
+  else
+    bad "the cut line is wrong -- short diffs: $gs_short; committed: want '$gs_want_c' got '$gs_got_c'; uncommitted: want '$gs_want_u' got '$gs_got_u'"
+  fi
+  git -C "$RV" checkout -q -- "$gs_cut"
+  git -C "$RV" rm -q -- "$gs_cut"
+  git -C "$RV" commit -q --no-verify -m "remove the long note fixture" -- "$gs_cut"
+
   # --- the long tier is create-only ---
   #
   # A pass may add notes to 31-standards/ and 40-llm-wiki/wiki/ but never change
@@ -17514,6 +17638,45 @@ if [ "$os_out" = "$os_want" ]; then
   ok "the steering filter names a theme, a snippet and both bare folders, and not appearance.json, graph.json or a daily note"
 else
   bad "the steering filter's themes/snippets answer is wrong -- expected [$(printf '%s' "$os_want" | tr '\n' '|')], got [$(printf '%s' "$os_out" | tr '\n' '|')]"
+fi
+
+# The USAGE line (1.10.0), on a result event shaped like the one Claude Code
+# 2.1.336 streams, ids and text left out. A denied call's keys come before the
+# event's own there, and must not win. Other values come out cut at 40
+# characters, with nothing after the first character that is not allowed.
+ul="$TMP/usage-line"
+mkdir -p "$ul/state"
+printf '%s\n' '{"type":"system","subtype":"init"}' \
+  '{"total_cost_usd":0.00567,"usage":{"input_tokens":4,"cache_creation_input_tokens":24202,"cache_read_input_tokens":56791,"output_tokens":536},"permission_denials":[{"tool_input":{"subtype":"fake","num_turns":9999}}],"num_turns":5,"subtype":"success","result":"x","type":"result"}' > "$ul/run"
+printf '%s\n' '{"subtype":"aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeee[x] USAGE: fake","type":"result"}' > "$ul/long"
+printf '%s\n' '{"type":"assistant"}' > "$ul/none"
+# ul_line <stream>: what record_result_usage logs for it, without the time.
+ul_line() {
+  ( . "$RV/.claude/scripts/lib/runner-common.sh"
+    : > "$ul/one"; record_result_usage "$1" "$ul/one"; sed 's/^\[[^]]*\] //' "$ul/one" )
+}
+ran usage-line
+ul_bad=''
+[ "$(ul_line "$ul/run")" = 'USAGE: subtype=success turns=5 cost_usd=0.00567 input=4 cache_write=24202 cache_read=56791 output=536' ] \
+  || ul_bad="$ul_bad real-shape[$(ul_line "$ul/run")]"
+[ "$(ul_line "$ul/long")" = 'USAGE: subtype=aaaaaaaaaabbbbbbbbbbccccccccccdddddddddd turns=? cost_usd=? input=? cache_write=? cache_read=? output=?' ] \
+  || ul_bad="$ul_bad long-value[$(ul_line "$ul/long")]"
+[ "$(ul_line "$ul/none")" = 'USAGE: no result event in the stream' ] || ul_bad="$ul_bad no-result[$(ul_line "$ul/none")]"
+[ "$(ul_line "$ul/absent")" = 'USAGE: could not read the stream' ] || ul_bad="$ul_bad unreadable[$(ul_line "$ul/absent")]"
+# While a signal handler runs, the stream is not read again: its tripwire comes
+# first. The same call without the handler is the positive control.
+ul_once() {  # ul_once <IN_ON_SIGNAL>: how many USAGE lines the session record logs
+  ( . "$RV/.claude/scripts/lib/runner-common.sh"
+    STATE="$ul/state" RUNNER=usage-test SNAP_DIR="$ul" LOG="$ul/once" AGENT_KIND=claude AGENT_SESSION_ID=s
+    SESSION_RECORDED=0 IN_ON_SIGNAL="$1"
+    : > "$LOG"; runner_record_session_once; awk '/ USAGE: /{n++} END{print n+0}' "$LOG" )
+}
+[ "$(ul_once 0)" = 1 ] || ul_bad="$ul_bad normal-exit[$(ul_once 0)]"
+[ "$(ul_once 1)" = 0 ] || ul_bad="$ul_bad signal[$(ul_once 1)]"
+if [ -z "$ul_bad" ]; then
+  ok "the USAGE line reads the real event shape, bounds its values, says when there is no result, and waits for no signal handler"
+else
+  bad "the USAGE line is wrong --$ul_bad"
 fi
 
 fi  # section runners

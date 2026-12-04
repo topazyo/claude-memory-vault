@@ -337,6 +337,10 @@ Backdoor" class, where invisible characters hide instructions inside a note). Th
 is widened to the steering files that attack targets, such as `.claude/rules/`, the skills and any
 `AGENTS.md` or `CLAUDE.md`. [`reference.md`](reference.md) §3.1 has the full list.
 
+Claude already sees the advice: the shipped `.claude/settings.json` sets `VAULT_LINT_CONTEXT=1` on
+the command, so the hook passes a finding to Claude as context and still exits 0. Remove the variable
+to keep the advice to stderr and the log.
+
 You could make it exit non-zero on a violation, but be clear about what that does and does not
 buy you:
 
