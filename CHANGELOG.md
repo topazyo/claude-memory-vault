@@ -37,7 +37,8 @@ Claude now sees the lint's findings, and scheduled passes log what they used.
   `VAULT_LINT_CONTEXT=1` on the lint's command, and the hook then prints the finding as JSON that
   Claude Code adds to Claude's context. It still exits 0 and blocks nothing.
 - **A claude-mode dream or promotion pass logs a `USAGE:` line**: how it ended, its turns, cost and
-  tokens, or that the stream held no result. A pass interrupted by a signal logs none.
+  tokens, or that the stream held no result. A pass that ended before its output could be read logs
+  none.
 
 ### Fixed
 

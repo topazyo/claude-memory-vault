@@ -1151,8 +1151,8 @@ runner also names a leftover `index.lock`, and the log still lists, under `VIOLA
 the pass wrote outside its allowed areas, and any note it wrote that someone was already
 editing, before it was stopped.
 
-**What a pass used.** A claude-mode pass logs one `USAGE:` line in its runner's log, unless a signal
-interrupted it. The line gives how the pass ended, its turns, its cost and its tokens, read from the
+**What a pass used.** A claude-mode pass logs one `USAGE:` line in its runner's log, unless it ended
+before its output could be read, as when a signal interrupted it. The line gives how the pass ended, its turns, its cost and its tokens, read from the
 stream's last `result` event, or says that the stream had none, as when the watchdog stopped the
 pass. The agent files' `maxTurns` does not cap a pass: Claude Code 2.1.336 ran a test agent with
 `maxTurns: 1` under `claude -p --agent` for five turns, while `--max-turns 1` on the command line

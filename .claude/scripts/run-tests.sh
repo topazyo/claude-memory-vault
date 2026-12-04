@@ -14237,8 +14237,10 @@ if [ "$RV_GIT" -eq 1 ]; then
   seq 1001 1450 >> "$RV/$gs_cut"
   new_case_state promotion-git-state-cut
   expect_rc "promotion-pass: a pass after long long-tier diffs -> OK" 0 "$(RUNNER_NO_SETTLE=1 runner promotion-pass.sh summary)"
-  gs_want_c="[cut: $(( $(git -C "$RV" diff "$pc_commit" HEAD -- 31-standards 40-llm-wiki/wiki | awk 'END{print NR}') - 400 )) more line(s) not shown]"
-  gs_want_u="[cut: $(( $(git -C "$RV" diff HEAD -- 31-standards 40-llm-wiki/wiki | awk 'END{print NR}') - 400 )) more line(s) not shown]"
+  # Counted with stderr, as the runner saves it: under core.autocrlf, Git for
+  # Windows warns there about a note it would rewrite.
+  gs_want_c="[cut: $(( $(git -C "$RV" diff "$pc_commit" HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | awk 'END{print NR}') - 400 )) more line(s) not shown]"
+  gs_want_u="[cut: $(( $(git -C "$RV" diff HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | awk 'END{print NR}') - 400 )) more line(s) not shown]"
   gs_got_c="$(awk '/^## Long-tier changes committed since the last promotion pass/{f=1;next} /^## /{f=0} f && /^\[cut: /' "$GIT_STATE" 2>/dev/null)"
   gs_got_u="$(awk '/^## Uncommitted long-tier changes/{f=1;next} /^## /{f=0} f && /^\[cut: /' "$GIT_STATE" 2>/dev/null)"
   ran git-state-cut

@@ -562,8 +562,9 @@ LINT_DEFECT_FILES=0
 # lint_context - the defects of the note just written, as the JSON a Claude Code
 # PostToolUse hook adds to Claude's context. Claude Code never shows Claude the
 # stderr of a hook that exits 0, so without this Claude is told nothing. The
-# text is built from fixed words, codepoints and line numbers; a quote, a
-# backslash or a control character is dropped from it all the same.
+# text is built from fixed words, codepoints and line numbers, and can hold the
+# note's path where the grep fallback calls the note binary. A quote, a backslash
+# or a control character is dropped from it all the same.
 lint_context() {
   local text="$LINT_DEFECTS"
   text="${text//\\/}"
