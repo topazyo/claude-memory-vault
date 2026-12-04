@@ -27,7 +27,9 @@ rules from `.claude/rules/` by default. Two log lines per write are harmless. Wh
 the `CLAUDE_PROJECT_DIR` variable those Claude-format commands use was not documented; if it does
 not, that copy fails to find the script and `.github/hooks/vault.json` is the one that lints. If
 you want a single lint, turn off the `.claude/settings.json` entry in the `chat.hookFilesLocations`
-setting.
+setting. That copy's command starts with a variable assignment (`VAULT_LINT_CONTEXT=1`), which needs
+a POSIX shell, and prints a JSON line when a note has a defect. What VS Code does with either has not
+been measured.
 
 ## Enforced, and guidance
 

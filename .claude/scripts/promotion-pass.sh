@@ -200,6 +200,20 @@ AGENT_RUNNING=0
 # runner_on_signal, are in lib/runner-common.sh from 1.7.5. They read this
 # runner's state from the globals above and RUNNER_AGENT.
 
+# diff_head <file>
+# Prints the first 400 lines of <file>, says how many more there are, and removes
+# it. The diff is read from a file because awk on Git Bash drops carriage returns
+# from a pipe (measured), and head could not count what it did not print.
+diff_head() {
+  local n
+  head -n 400 "$1"
+  n="$(awk 'END { print NR }' "$1" 2>/dev/null)"
+  if [ "${n:-0}" -gt 400 ]; then
+    printf '[cut: %d more line(s) not shown]\n' "$((n - 400))"
+  fi
+  rm -f "$1"
+}
+
 # Everything else runs inside main, and the script's last lines call it and
 # exit. Bash reads a script as it executes it, so a change made to this file
 # while a pass runs could otherwise be executed by this very run. A function
@@ -369,14 +383,16 @@ main() {
       if [ -n "$last_pass" ]; then
         printf '\n## Long-tier changes committed since the last promotion pass (%s), first 400 lines\n' "$last_pass"
         safe_git "$SNAP_DIR/nohooks" -C "$ROOT" diff --stat "$last_pass" HEAD -- 31-standards 40-llm-wiki/wiki 2>&1
-        safe_git "$SNAP_DIR/nohooks" -C "$ROOT" diff "$last_pass" HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | head -n 400
+        safe_git "$SNAP_DIR/nohooks" -C "$ROOT" diff "$last_pass" HEAD -- 31-standards 40-llm-wiki/wiki > "$SNAP_DIR/longtier.diff" 2>&1
+        diff_head "$SNAP_DIR/longtier.diff"
       else
         printf '\n## No earlier promotion pass commit was found, so there is no diff since one.\n'
       fi
       printf '\n## Uncommitted long-tier changes, first 400 lines\n'
       safe_git "$SNAP_DIR/nohooks" -C "$ROOT" status --short --untracked-files=all -- 31-standards 40-llm-wiki/wiki 2>&1
       if safe_git "$SNAP_DIR/nohooks" -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1; then
-        safe_git "$SNAP_DIR/nohooks" -C "$ROOT" diff HEAD -- 31-standards 40-llm-wiki/wiki 2>&1 | head -n 400
+        safe_git "$SNAP_DIR/nohooks" -C "$ROOT" diff HEAD -- 31-standards 40-llm-wiki/wiki > "$SNAP_DIR/longtier.diff" 2>&1
+        diff_head "$SNAP_DIR/longtier.diff"
       fi
       if [ -s "$SNAP_DIR/predirty.adopted" ]; then
         printf '\n## Notes an earlier promotion pass left uncommitted, which the runner checks and commits with yours\n'

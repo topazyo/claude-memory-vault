@@ -413,6 +413,10 @@ lint_file() {
   fi
 
   warn=""
+  # What is wrong with the note itself, apart from what could not be checked.
+  # Only this goes to Claude as context (VAULT_LINT_CONTEXT): a machine with no
+  # scanner, or a file another process holds open, is nothing Claude can fix.
+  defect=""
 
   if [ "$IS_CONTENT_TIER" = 1 ]; then
     # ONE awk pass where there were five processes: a head, a grep, the
@@ -456,6 +460,7 @@ lint_file() {
           case "$FMV" in *notype*) warn="${warn:+$warn; }missing 'type'" ;; esac
           ;;
       esac
+      defect="$warn"
     else
       warn="${warn:+$warn; }FRONTMATTER CHECK DID NOT RUN (the file could not be read)"
     fi
@@ -524,6 +529,11 @@ lint_file() {
   elif [ -n "$HITS_FMT" ]; then
     HITS_JOINED=$(printf '%s' "$HITS_FMT" | paste -sd';' - | sed 's/;/; /g')
     warn="${warn:+$warn; }invisible/bidi chars: $HITS_JOINED"
+    defect="${defect:+$defect; }invisible/bidi chars: $HITS_JOINED"
+  fi
+  if [ -n "$defect" ]; then
+    LINT_DEFECTS="${LINT_DEFECTS:+$LINT_DEFECTS; }$defect"
+    LINT_DEFECT_FILES=$((LINT_DEFECT_FILES + 1))
   fi
 
   if [ -n "$warn" ]; then
@@ -546,8 +556,39 @@ if [ "${1:-}" = "--ack-json" ]; then
   ACK_JSON=1
   shift
 fi
+LINT_DEFECTS=""
+LINT_DEFECT_FILES=0
+
+# lint_context - the defects of the note just written, as the JSON a Claude Code
+# PostToolUse hook adds to Claude's context. Claude Code never shows Claude the
+# stderr of a hook that exits 0, so without this Claude is told nothing. The
+# text is built from fixed words, codepoints and line numbers; a quote, a
+# backslash or a control character is dropped from it all the same.
+lint_context() {
+  local text="$LINT_DEFECTS"
+  text="${text//\\/}"
+  text="${text//\"/}"
+  text="${text//[[:cntrl:]]/ }"
+  # Claude Code names one file per write, so the path is not repeated here.
+  [ "$LINT_DEFECT_FILES" -gt 1 ] && text="$text (in $LINT_DEFECT_FILES files, named in .claude/logs/vault-lint.log)"
+  text="$text. Fix this only in text you just wrote; otherwise report it and leave the text as it is."
+  case "$LINT_DEFECTS" in
+    *"invisible/bidi chars"*) text="$text A zero-width character can be legitimate in an emoji or in some scripts." ;;
+  esac
+  printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"vault-lint (advisory: the write landed and nothing was blocked): %s"}}\n' "$text"
+}
+
+# VAULT_LINT_CONTEXT=1, set on the registered command, asks for that JSON. It is
+# a variable rather than an option because an older copy of this hook takes an
+# option it does not know for a file name, lints nothing and says nothing, while
+# it ignores a variable. Only hook mode answers it: a caller that passes paths
+# reads stderr. --ack-json wins, because its caller wants exactly {}.
 finish() {
-  [ "$ACK_JSON" = 1 ] && printf '{}\n'
+  if [ "$ACK_JSON" = 1 ]; then
+    printf '{}\n'
+  elif [ "${VAULT_LINT_CONTEXT:-}" = 1 ] && [ "$ARG_MODE" = 0 ] && [ -n "$LINT_DEFECTS" ]; then
+    lint_context
+  fi
   exit 0
 }
 

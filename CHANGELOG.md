@@ -25,6 +25,44 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.10.0 — 2026-12-04
+
+Claude now sees the lint's findings, and scheduled passes log what they used.
+
+### Added
+
+- **The lint passes its finding to Claude as context.** Claude Code does not show Claude the stderr
+  of a hook that exits 0, so until now Claude was not told about a note it wrote with missing
+  frontmatter or an invisible character. The shipped `.claude/settings.json` now sets
+  `VAULT_LINT_CONTEXT=1` on the lint's command, and the hook then prints the finding as JSON that
+  Claude Code adds to Claude's context. It still exits 0 and blocks nothing.
+- **A claude-mode dream or promotion pass logs a `USAGE:` line**: how it ended, its turns, cost and
+  tokens, or that the stream held no result. A pass interrupted by a signal logs none.
+
+### Fixed
+
+- **The promotion pass's state file says how many diff lines it left out.** The heading said "first
+  400 lines" whether or not any were cut.
+- **The promotion agent's rule about workers no longer implies that Claude Code can start one.**
+- **The reference says that `maxTurns` in the agent files does not cap a scheduled pass.** Claude
+  Code 2.1.336 ran a test agent with `maxTurns: 1` for five turns.
+
+### Adopting this
+
+1. **Take the changed files.** If you edited one of them, merge.
+2. **If your vault keeps its own `.claude/settings.json`,** put `VAULT_LINT_CONTEXT=1` and a space
+   before the quoted `vault-lint.sh` path in its `PostToolUse` command. Without it the lint works as
+   before and Claude does not see its findings. The order you take the two files in does not matter,
+   because an older copy of the hook ignores the variable.
+3. The shipped files this release touches are `.claude/settings.json`,
+   `.claude/hooks/vault-lint.sh`, `.claude/scripts/lib/runner-common.sh`,
+   `.claude/scripts/promotion-pass.sh`, `.claude/scripts/run-tests.sh`,
+   `.claude/agents/promotion-agent.md`, `docs/reference.md`, `docs/customizing.md`,
+   `docs/harnesses/claude-code.md`, `docs/harnesses/copilot.md` and `docs/harnesses/cursor.md`, plus
+   `VERSION`, this file and `.claude/template-manifest`.
+
+---
+
 ## 1.9.2 — 2026-11-30
 
 One correction and two additions to the documentation, and two new controls in the suite. No

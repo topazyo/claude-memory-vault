@@ -214,6 +214,7 @@ fence-strong-never-fails-open ubuntu macos windows
 fence-wiring-escaped ubuntu
 git-dir-pass ubuntu macos windows
 git-env-cleared ubuntu macos windows
+git-state-cut ubuntu macos windows
 groupkill ubuntu macos
 h13-cksum-in-vault ubuntu macos windows
 h13-link-into-vault ubuntu macos
@@ -245,6 +246,8 @@ keep-output-fifo ubuntu macos
 legacy-asks-the-adding-commit ubuntu macos windows
 line-break-name ubuntu macos
 lint-backslash-posix ubuntu macos
+lint-context ubuntu macos windows
+lint-context-noscan ubuntu macos windows
 lint-spawn-budget ubuntu
 lint-subfolder-relative ubuntu macos windows
 locale-collation-verdicts macos
@@ -449,6 +452,7 @@ tmpl-same-version-equivalent ubuntu macos windows
 tmpl-same-version-local-drift ubuntu macos windows
 tmpl-same-version-manifest-legs ubuntu macos windows
 tmpl-seed-verdicts-counted ubuntu macos windows
+tmpl-settings-lint-context ubuntu macos windows
 tmpl-shipped-rules-have-no-catchall ubuntu macos windows
 tmpl-source-dir-symlink ubuntu macos
 tmpl-source-disagrees ubuntu macos windows
@@ -475,6 +479,8 @@ trailer-path-set ubuntu macos windows
 tripwire-name ubuntu macos
 tripwire-says-rename-outcome ubuntu macos windows
 updating-doc-names-sections ubuntu macos windows
+usage-line ubuntu macos windows
+usage-line-in-pass ubuntu macos windows
 vault-root-spelling ubuntu macos windows
 verify-diff-watchdog ubuntu macos windows
 verify-kill-failed-not-put-back ubuntu macos windows

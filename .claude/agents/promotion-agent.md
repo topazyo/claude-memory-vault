@@ -92,8 +92,9 @@ Per `.claude/rules/verification.md`:
   pass.
 - The templates ship `last_verified: ""`. A note you create from one keeps it empty unless you
   re-probed its claim during this pass.
-- Spawned workers return status and file path only, never pasted content. This bounds
-  hallucination: a path can be checked against the filesystem, a paragraph cannot.
+- Under Claude Code you cannot start workers. If your harness lets you, they return status and file
+  path only, never pasted content. This bounds hallucination: a path can be checked against the
+  filesystem, a paragraph cannot.
 - After writing a note, **re-read it** to confirm `tier`/`type` frontmatter conformance before
   treating the work as done.
 - Never delete, overwrite or retire a note to resolve a conflict. When your new note replaces an

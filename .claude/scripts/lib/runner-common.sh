@@ -5055,15 +5055,62 @@ agent_status_exit() {
 # and a runner that finds these missing refuses to run (its library is older).
 # The retention runner keeps its own handlers: no agent, no containment.
 
+# record_result_usage <stream-file> <log>
+# Logs how a claude-mode pass ended and what it used, from the stream's last
+# result event: the subtype, the turns, the cost and the tokens by billing
+# class. error_max_turns is what a --max-turns cap gives; an agent file's
+# maxTurns does not cap a pass started with -p --agent (measured on Claude Code
+# 2.1.336). The stream holds what the pass wrote, so each value keeps at most 40
+# digits, dots, lower case letters and underscores, and cannot add a line.
+# subtype and num_turns are read where they last occur, because in that version
+# permission_denials comes before them and can hold a denied call's own keys. A
+# version that moved them in front would let such a key log a wrong value.
+record_result_usage() {
+  local line
+  line="$(LC_ALL=C awk '
+    function val(s, key,    i, r) {
+      i = index(s, "\"" key "\":")
+      if (!i) return "?"
+      r = substr(s, i + length(key) + 3)
+      sub(/^"/, "", r)
+      if (!match(r, /^[abcdefghijklmnopqrstuvwxyz0123456789_.]+/)) return "?"
+      return substr(r, 1, RLENGTH > 40 ? 40 : RLENGTH)
+    }
+    function last_val(s, key,    i, v) {
+      v = "?"
+      while ((i = index(s, "\"" key "\":")) > 0) {
+        s = substr(s, i)
+        v = val(s, key)
+        s = substr(s, length(key) + 4)
+      }
+      return v
+    }
+    index($0, "\"type\":\"result\"") { last = $0 }
+    END {
+      if (last == "") { print "no result event in the stream"; exit }
+      i = index(last, "\"usage\":{")
+      u = i ? substr(last, i) : ""
+      printf "subtype=%s turns=%s cost_usd=%s input=%s cache_write=%s cache_read=%s output=%s\n", \
+        last_val(last, "subtype"), last_val(last, "num_turns"), val(last, "total_cost_usd"), \
+        val(u, "input_tokens"), val(u, "cache_creation_input_tokens"), \
+        val(u, "cache_read_input_tokens"), val(u, "output_tokens")
+    }' "$1" 2>/dev/null)"
+  [ -n "$line" ] || line="could not read the stream"
+  printf '[%s] USAGE: %s\n' "$(ts)" "$line" >> "$2"
+}
+
 # runner_record_session_once
 # Records a claude-mode pass's session, once, however the pass ended, so a later
 # capture of Claude Code sessions never takes a runner's pass for a person's
-# work. The stream is read from the runner's private copy.
+# work. The stream is read from the runner's private copy. What the pass used is
+# logged with it, except while a signal handler runs, because that handler has a
+# tripwire to write first and reading a long stream would hold it back.
 runner_record_session_once() {
   [ "$SESSION_RECORDED" -eq 0 ] && [ -n "$AGENT_SESSION_ID" ] && [ "${AGENT_KIND:-}" = claude ] \
     && [ -n "$SNAP_DIR" ] && [ -f "$SNAP_DIR/run" ] || return 0
   SESSION_RECORDED=1
   record_runner_session "$STATE" "$RUNNER" "$SNAP_DIR/run" 0 "$AGENT_SESSION_ID" "$LOG"
+  [ "${IN_ON_SIGNAL:-0}" -eq 1 ] || record_result_usage "$SNAP_DIR/run" "$LOG"
 }
 
 # On any exit: clear the in-flight marker only once containment has checked the
