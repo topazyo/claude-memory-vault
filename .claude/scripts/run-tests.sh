@@ -2079,6 +2079,21 @@ C3F_EOF
   else
     bad "a failing grep was not reported as DEGRADED -- exit $cr_dg_rc, got: $(printf '%s' "$cr_dg" | tr '\n' '|' | cut -c1-500) stderr: $(tr '\n' '|' < "$TMP/cred-degraded.err" | cut -c1-300)"
   fi
+  # And a grep whose first, combined call works and whose per-pattern calls
+  # fail: the second check, not the first, must say so.
+  mkdir -p "$TMP/cred-shim-late"
+  printf '#!/bin/sh\ncase "$1" in -aqE) exit 0 ;; esac\nexit 2\n' > "$TMP/cred-shim-late/grep"
+  chmod +x "$TMP/cred-shim-late/grep"
+  cr_dl="$(CLAUDE_PROJECT_DIR="$CRV" PATH="$TMP/cred-shim-late:$PATH" bash "$CHECK" 2>"$TMP/cred-degraded-late.err")"
+  cr_dl_rc=$?
+  if [ "$cr_dl_rc" -eq 0 ] \
+     && printf '%s\n' "$cr_dl" | grep -qF 'vault-check: DEGRADED - the credential scan could not run over 17 note(s)' \
+     && ! printf '%s\n' "$cr_dl" | grep -q ' — possible credential (' \
+     && grep -qF 'the credential scan could not read 01-inbox/k1.md (grep exited 2)' "$TMP/cred-degraded-late.err"; then
+    ok "a grep that fails only on the per-pattern calls gives the same DEGRADED line, never a silent no-hit"
+  else
+    bad "a grep failing only on the per-pattern calls was not reported as DEGRADED -- exit $cr_dl_rc, got: $(printf '%s' "$cr_dl" | tr '\n' '|' | cut -c1-500)"
+  fi
 
   # A grep that prints context lines, as GREP_OPTIONS=-A1 or a wrapper would,
   # gives N-text with no colon, which cut passes whole. Such a field is refused
