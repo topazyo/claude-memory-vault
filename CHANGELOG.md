@@ -61,7 +61,8 @@ such scan was a step of the template's own CI, which no vault receives.
 ### Changed
 
 - **A frontmatter value that looks like a credential is withheld** from the C4–C7 line that
-  prints it, as `(withheld: it looks like a credential)`. The note still fails the check.
+  prints it, as `(withheld: it looks like a credential)`. Only the printed text changes: a wrong
+  value still fails, and a valid one with such a word in its inline comment still passes.
 - The template's own CI credential step scans for the same four new prefixes.
 
 ### Adopting this

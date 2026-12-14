@@ -180,6 +180,8 @@ fi
 #             with, else 0. Only such a note is read again by grep
 #   lines     how many lines the note has, the bound for a line number grep
 #             gives the credential scan
+#   w_<key>   1 when that key's first value, comment included, holds what a
+#             credential pattern starts with, so C4-C7 withhold it if printed
 # The frontmatter is the lines after an opening fence on line 1, up to the next
 # fence line, the same anchored pattern vault-lint.sh uses. Before 1.7.0 this
 # took six processes a note (the fence, the frontmatter, two counts, two
@@ -226,9 +228,11 @@ note_facts() {
             sub(/^[^:]*:[ \t]*/, "", v)
             gsub(/\r/, "", v)
             sub(/[ \t\r]+$/, "", v)
-            # C4-C7 print this value. One that holds what a credential
-            # pattern starts with is withheld (1.11.0); the check still fails it.
-            if (v ~ /(api[_-]?key|secret|password|passwd|token)[^A-Za-z0-9]*[:=]|gh[pousr]_|github_pat_|glpat-|xox[abpr]-|sk-ant-|AKIA|AIza|PRIVATE KEY/) v = "(withheld: it looks like a credential)"  # collation-ok: an awk regex under LC_ALL=C
+            # C4-C7 print this value when it is wrong. One that holds what a
+            # credential pattern starts with is flagged here, inline comment
+            # and all, and withheld only where it would be printed (1.11.0),
+            # so the value itself, and whether it is valid, never change.
+            if (v ~ /(api[_-]?key|secret|password|passwd|token)[^A-Za-z0-9]*[:=]|gh[pousr]_|github_pat_|glpat-|xox[abpr]-|sk-ant-|AKIA|AIza|PRIVATE KEY/) wh[k] = 1  # collation-ok: an awk regex under LC_ALL=C
             raw[k] = v
           }
           continue
@@ -258,6 +262,7 @@ note_facts() {
         printf "n_%s%s%d\n", k, us, n[k] + 0
         if (n[k] > 0) printf "r_%s%s%s\n", k, us, raw[k]
         if (k in odd) printf "spell%sthe key %s is also written as %s, which these checks do not read\n", us, k, odd[k]
+        if (k in wh) printf "w_%s%s1\n", k, us
         if (k in nospace) printf "spell%sthe key %s has no space after its colon, so a YAML reader takes the line for text or rejects the whole block\n", us, k
         if (n[k] > 1) printf "spell%sthe key %s appears %d times; these checks read the first, a YAML reader the last\n", us, k, n[k]
       }
@@ -531,6 +536,8 @@ cred_pattern 'private key block' '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 CRED_OUT=""
 cred_hits=0
 cred_degraded=0
+# What a C4-C7 line prints in place of a value note_facts flagged (w_<key>).
+CRED_WITHHELD='(withheld: it looks like a credential)'
 
 # cred_unread <shown rel> <why> - the note could not be scanned, said on stderr
 # and counted for the DEGRADED line after the count line.
@@ -616,6 +623,7 @@ cred_scan() {
 check_note() {
   local file="$1" rel="${2:-}" facts line key val created="" verified="" created_ok verified_ok tierv typev
   local fence=0 haslink=0 n_tier=0 n_type=0 r_tier="" r_type="" spells="" cred=0 nlines=0
+  local w_tier=0 w_type=0 w_created=0 w_verified=0 shown_v
   files=$((files + 1))
   [ -n "$rel" ] || rel="${file#"$ROOT"/}"
 
@@ -634,6 +642,10 @@ check_note() {
       link) haslink="$val" ;;
       cred) cred="$val" ;;
       lines) nlines="$val" ;;
+      w_tier) w_tier=1 ;;
+      w_type) w_type=1 ;;
+      w_created) w_created=1 ;;
+      w_last_verified) w_verified=1 ;;
       n_tier) n_tier="$val" ;;
       n_type) n_type="$val" ;;
       r_created) yaml_scalar "$val"; created="$SCALAR" ;;
@@ -670,7 +682,9 @@ check_note() {
           report "$rel" "C6" "tier is $tierv, but the folder it is in holds $FOLDER_TIER-tier notes"
         fi
         ;;
-      *) report "$rel" "C6" "tier '$tierv' is not short, medium or long" ;;
+      *)
+        shown_v="$tierv"; [ "$w_tier" = 1 ] && shown_v="$CRED_WITHHELD"
+        report "$rel" "C6" "tier '$shown_v' is not short, medium or long" ;;
     esac
   fi
   if [ "$n_type" -gt 0 ]; then
@@ -678,7 +692,9 @@ check_note() {
     typev="$SCALAR"
     case "$typev" in
       reference|daily|project-log|moc|standard|wiki-entity) ;;
-      *) report "$rel" "C7" "type '$typev' is not one of reference, daily, project-log, moc, standard, wiki-entity" ;;
+      *)
+        shown_v="$typev"; [ "$w_type" = 1 ] && shown_v="$CRED_WITHHELD"
+        report "$rel" "C7" "type '$shown_v' is not one of reference, daily, project-log, moc, standard, wiki-entity" ;;
     esac
   fi
   if [ "$FOLDER_TIER" = long ] && [ "$haslink" != 1 ]; then
@@ -697,11 +713,17 @@ check_note() {
   verified_ok=0
   if [ -n "$created" ]; then
     if is_iso_date "$created"; then created_ok=1
-    else report "$rel" "C4" "created '$created' is not a YYYY-MM-DD date"; fi
+    else
+      shown_v="$created"; [ "$w_created" = 1 ] && shown_v="$CRED_WITHHELD"
+      report "$rel" "C4" "created '$shown_v' is not a YYYY-MM-DD date"
+    fi
   fi
   if [ -n "$verified" ]; then
     if is_iso_date "$verified"; then verified_ok=1
-    else report "$rel" "C5" "last_verified '$verified' is not a YYYY-MM-DD date"; fi
+    else
+      shown_v="$verified"; [ "$w_verified" = 1 ] && shown_v="$CRED_WITHHELD"
+      report "$rel" "C5" "last_verified '$shown_v' is not a YYYY-MM-DD date"
+    fi
   fi
 
   # ISO YYYY-MM-DD sorts lexicographically, so string comparison is the date

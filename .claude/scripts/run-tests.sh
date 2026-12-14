@@ -2101,20 +2101,36 @@ C3F_EOF
     bad "a grep printing context lines was not refused -- exit $cr_cx_rc, leaked: $cr_cx_leak, got: $(printf '%s' "$cr_cx" | tr '\n' '|' | cut -c1-400)"
   fi
 
-  # A grep that drops -n and passes note text through, here a line of digits
-  # longer than the note, is refused too: a number must be one of the note's
-  # lines. The shim prints the same digits for every -n call.
+  # A grep that drops -n and passes note text through, as digits, is refused
+  # too: a number must be one of the note's lines, rise, and be short enough
+  # for test to compare (a 25-digit one makes [ fail, which read as true would
+  # print it). Three shims, each giving the same output for every -n call:
+  # digits past the note's end, 25 digits, and a number that does not rise.
   ran cred-line-bound
-  mkdir -p "$TMP/cred-shim-nr"
-  printf '#!/bin/sh\ncase "$1" in -aqE) exit 0 ;; esac\nprintf "9876543210\\n"\nexit 0\n' > "$TMP/cred-shim-nr/grep"
-  chmod +x "$TMP/cred-shim-nr/grep"
-  cr_nr="$(CLAUDE_PROJECT_DIR="$CRV" PATH="$TMP/cred-shim-nr:$PATH" bash "$CHECK" 2>"$TMP/cred-nr.err")"
-  if ! printf '%s\n' "$cr_nr" | grep -q '9876543210' \
-     && printf '%s\n' "$cr_nr" | grep -qF 'vault-check: DEGRADED - the credential scan could not run over 17 note(s)' \
-     && grep -qF '(grep gave a line number the note does not have)' "$TMP/cred-nr.err"; then
-    ok "a line number past the note's end is refused as DEGRADED and never printed"
+  cr_lb_bad=""
+  for cr_lb in long:9876543210 huge:1234567890123456789012345 same:1nl1; do
+    cr_lb_name="${cr_lb%%:*}" cr_lb_out="${cr_lb#*:}"
+    mkdir -p "$TMP/cred-shim-$cr_lb_name"
+    case "$cr_lb_out" in
+      1nl1) printf '#!/bin/sh\ncase "$1" in -aqE) exit 0 ;; esac\nprintf "1\\n1\\n"\nexit 0\n' > "$TMP/cred-shim-$cr_lb_name/grep" ;;
+      *) printf '#!/bin/sh\ncase "$1" in -aqE) exit 0 ;; esac\nprintf "%s\\n"\nexit 0\n' "$cr_lb_out" > "$TMP/cred-shim-$cr_lb_name/grep" ;;
+    esac
+    chmod +x "$TMP/cred-shim-$cr_lb_name/grep"
+    cr_nr="$(CLAUDE_PROJECT_DIR="$CRV" PATH="$TMP/cred-shim-$cr_lb_name:$PATH" bash "$CHECK" 2>"$TMP/cred-nr.err")"
+    cr_nr_rc=$?
+    if [ "$cr_lb_out" != 1nl1 ] && { printf '%s\n' "$cr_nr" | grep -qF "$cr_lb_out" || grep -qF "$cr_lb_out" "$TMP/cred-nr.err"; }; then
+      cr_lb_bad="$cr_lb_bad [$cr_lb_name: the digits were printed]"
+    fi
+    if [ "$cr_nr_rc" -ne 0 ] || printf '%s\n' "$cr_nr" | grep -q ' — possible credential (' \
+       || ! printf '%s\n' "$cr_nr" | grep -qF 'vault-check: DEGRADED - the credential scan could not run over 17 note(s)' \
+       || ! grep -qF '(grep gave a line number the note does not have)' "$TMP/cred-nr.err"; then
+      cr_lb_bad="$cr_lb_bad [$cr_lb_name: exit $cr_nr_rc, $(printf '%s' "$cr_nr" | tr '\n' '|' | cut -c1-300)]"
+    fi
+  done
+  if [ -z "$cr_lb_bad" ]; then
+    ok "a line number past the note's end, one too long to compare, or one that does not rise is refused as DEGRADED, exit 0, and never printed"
   else
-    bad "a line number past the note's end was printed or not refused -- got: $(printf '%s' "$cr_nr" | tr '\n' '|' | cut -c1-400)"
+    bad "a line number the note does not have was printed or not refused --$cr_lb_bad"
   fi
 
   # A credential pasted as a frontmatter value is withheld from the C4-C7 line
@@ -2125,25 +2141,35 @@ C3F_EOF
   printf -- '---\ntier: short\ntype: %s\n---\n\nbody\n' "gh""p_$(cr_rep 36)" > "$CRW/01-inbox/fm.md"
   cr_fm="$(c3_run "$CRW")"
   case "$cr_fm" in *"$cr_m"*) cr_fm_leak=yes ;; *) cr_fm_leak=no ;; esac
+  # And a valid value whose inline comment holds such a word is still valid:
+  # only a value that is printed is withheld, so this note passes.
+  CRW2="$TMP/cred-withheld-ok"
+  mkdir -p "$CRW2/01-inbox"
+  printf -- '---\ntier: short\ntype: reference   # rotated the %s key\n---\n\nbody\n' "AK""IA$(cr_rep 16 "$cr_M")" > "$CRW2/01-inbox/ok.md"
+  cr_fm2="$(c3_run "$CRW2")"
   if [ "$(c3_rc "$cr_fm")" = 1 ] && [ "$cr_fm_leak" = no ] \
      && printf '%s\n' "$cr_fm" | grep -qF "01-inbox/fm.md — C7 — type '(withheld: it looks like a credential)' is not one of" \
-     && printf '%s\n' "$cr_fm" | grep -qF 'vault-check: 01-inbox/fm.md:3 — possible credential (GitHub token);'; then
-    ok "a token pasted as a frontmatter value is withheld from its C7 line, which still fails, and is named at its line"
+     && printf '%s\n' "$cr_fm" | grep -qF 'vault-check: 01-inbox/fm.md:3 — possible credential (GitHub token);' \
+     && [ "$(c3_rc "$cr_fm2")" = 0 ] && [ "$(sentinel_violations "$cr_fm2")" = 0 ] \
+     && printf '%s\n' "$cr_fm2" | grep -qF 'vault-check: 01-inbox/ok.md:3 — possible credential (AWS access key id);'; then
+    ok "a token pasted as a frontmatter value is withheld from its C7 line, which still fails, and a valid value with such a comment still passes; both are named at their line"
   else
-    bad "a token in a frontmatter value was printed or not reported -- leaked: $cr_fm_leak, got: $(printf '%s' "$cr_fm" | tr '\n' '|' | cut -c1-500)"
+    bad "a token in a frontmatter value was printed or not reported, or a valid value with a token in its comment failed -- leaked: $cr_fm_leak, got: $(printf '%s || %s' "$cr_fm" "$cr_fm2" | tr '\n' '|' | cut -c1-600)"
   fi
 
   # GREP_OPTIONS is unset, so a context option there changes nothing: the same
-  # 16 findings, no DEGRADED. BSD grep and GNU grep before 3.6 read the
-  # variable; on a newer GNU grep, which ignores it, this control proves
-  # nothing more than the plain run above.
+  # 16 findings, no DEGRADED. -B1, because every token sits on a note's last
+  # line, where -A1 would print nothing more, and line 5 of each k note is
+  # there to print as 5-. BSD grep and GNU grep before 3.6 read the variable;
+  # on a newer GNU grep, which ignores it, this control proves nothing more
+  # than the plain run above.
   ran cred-grep-options
-  cr_go="$(CLAUDE_PROJECT_DIR="$CRV" GREP_OPTIONS=-A1 bash "$CHECK" 2>/dev/null)"
+  cr_go="$(CLAUDE_PROJECT_DIR="$CRV" GREP_OPTIONS=-B1 bash "$CHECK" 2>/dev/null)"
   if printf '%s\n' "$cr_go" | grep -qxF 'vault-check: 16 possible credential(s) named above, by note and line only; the exit code does not change for them.' \
      && ! printf '%s\n' "$cr_go" | grep -q 'DEGRADED'; then
-    ok "GREP_OPTIONS=-A1 changes nothing: the same 16 findings and no DEGRADED line"
+    ok "GREP_OPTIONS=-B1 changes nothing: the same 16 findings and no DEGRADED line"
   else
-    bad "GREP_OPTIONS=-A1 changed the scan -- got: $(printf '%s' "$cr_go" | tr '\n' '|' | cut -c1-400)"
+    bad "GREP_OPTIONS=-B1 changed the scan -- got: $(printf '%s' "$cr_go" | tr '\n' '|' | cut -c1-400)"
   fi
 
   # The tripwire refusal points at the section that says what to do.
@@ -10168,7 +10194,7 @@ if command -v git >/dev/null 2>&1 && git init -q "$CRD" >/dev/null 2>&1 \
   git -C "$CRD" config commit.gpgsign false
   cr_git=1
 fi
-cr_real_grep="$(command -v grep)"
+cr_real_grep="$(type -P grep)"
 mkdir -p "$TMP/cred-runner-shim"
 printf '#!/bin/sh\ncase "$1" in -aqE) exit 2 ;; esac\nexec "%s" "$@"\n' "$cr_real_grep" > "$TMP/cred-runner-shim/grep"
 chmod +x "$TMP/cred-runner-shim/grep"
@@ -10179,7 +10205,8 @@ else
   cr_rd="$(RUNNER_VAULT="$CRD" runner dream-pass.sh script FAKE_SCRIPT="$TMP/cred-runner-plant.sh" PATH="$TMP/cred-runner-shim:$PATH")"
   cr_dlog="$CRD/.claude/logs/dream-agent.log"
   ran cred-runner-degraded
-  if [ "$cr_rd" = 0 ] && grep -q 'CREDENTIAL: vault-check could not scan some' "$cr_dlog" 2>/dev/null \
+  if [ "$cr_rd" = 0 ] && git -C "$CRD" log -1 --format=%B | grep -q '^Vault-Pass: dream$' \
+     && grep -q 'CREDENTIAL: vault-check could not scan some' "$cr_dlog" 2>/dev/null \
      && grep -qF "vault-check: the credential scan could not read 20-projects/_logs/dream-$FAKE_DAY.md (grep exited 2)" "$cr_dlog" \
      && ! grep -rqF 'Zq9Wv3Kp8Lm2' "$CRD/.claude/logs" "$CASE_STATE" 2>/dev/null; then
     ok "a pass whose journal the credential scan could not read is committed, and the runner's log says so and names the journal"

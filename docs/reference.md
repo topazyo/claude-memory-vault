@@ -464,7 +464,7 @@ retention pass archives drops out of the scan with it, flagged or not. Known lim
   token after a NUL on the same line (unmeasured);
 - an `awk` that decodes UTF-8 whatever the locale, as the second edition of the one true awk does,
   could read an invalid byte just before a token as part of one character and so miss the token
-  (unmeasured; neither macOS's awk nor the CI runners' is that edition);
+  (unmeasured; neither macOS's awk nor the CI runners' is believed to be that edition);
 - a note name that holds a `:` makes `<note>:<line>` ambiguous: the number after the last `:` is
   the line;
 - ci.yml's copy, which scans every tracked file of a repository that keeps that workflow, has no
@@ -475,9 +475,10 @@ When the scan cannot give a clean answer for a note, stderr names the note and w
 line, none of that note's findings is printed, and the exit code still does not change. That is
 `grep` failing or missing, `cut` failing, or `grep` printing anything but the note's own line
 numbers in rising order, as one told to print context lines, or to drop `-n`, would, with the
-note's text in them; `GREP_OPTIONS` is unset for that reason. A frontmatter value that holds one
-of the patterns' opening words is printed as `(withheld: it looks like a credential)` in its
-C4–C7 line, which still fails. A note that holds none of the patterns' opening words is never handed to `grep`, so a
+note's text in them; `GREP_OPTIONS` is unset for that reason. A frontmatter value that is wrong
+and holds one of the patterns' opening words, its inline comment included, is printed as
+`(withheld: it looks like a credential)` in its C4–C7 line. Only the printed text changes: a
+valid value, comment and all, still passes. A note that holds none of the patterns' opening words is never handed to `grep`, so a
 clean vault costs no extra process, and one that does costs one `grep` unless a pattern matches.
 A clean scan prints nothing about credentials at all, so read the `DEGRADED` line, not silence, as
 the sign that it could not run.

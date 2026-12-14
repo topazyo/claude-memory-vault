@@ -184,8 +184,9 @@ note, a line two patterns match being named twice, and a total, or a
 change no count and no exit code. **Never open a line one names to check it**, by any tool:
 reading it would put the secret into your context and your output. Tell the owner the note and
 line, and leave the redaction to them. A scan narrowed with `--` prints nothing on stdout after
-the count line except the refused line, the credential lines and that `DEGRADED` line. The violation lines themselves, C6–C9 among them, come before the count line,
-one `<note> — C<n> — <what>` line each.
+the count line except the refused line, the credential lines and that `DEGRADED` line. The
+violation lines themselves, C6–C9 among them, come before the count line, one
+`<note> — C<n> — <what>` line each.
 
 `0 violations across 0 files` is not a pass, and the script exits **2** with a `VACUOUS` message
 when it happens. It means the scan matched nothing — wrong working directory, a wrong
