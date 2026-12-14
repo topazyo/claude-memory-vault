@@ -2147,14 +2147,29 @@ C3F_EOF
   mkdir -p "$CRW2/01-inbox"
   printf -- '---\ntier: short\ntype: reference   # rotated the %s key\n---\n\nbody\n' "AK""IA$(cr_rep 16 "$cr_M")" > "$CRW2/01-inbox/ok.md"
   cr_fm2="$(c3_run "$CRW2")"
+  # And the other three print sites: a token as tier, created and last_verified.
+  CRW3="$TMP/cred-withheld-three"
+  mkdir -p "$CRW3/01-inbox"
+  cr_fm_tok="gh""p_$(cr_rep 36)"
+  printf -- '---\ntier: %s\ntype: reference\ncreated: %s\nlast_verified: %s\n---\n\nbody\n' "$cr_fm_tok" "$cr_fm_tok" "$cr_fm_tok" > "$CRW3/01-inbox/three.md"
+  cr_fm3="$(c3_run "$CRW3")"
+  case "$cr_fm3" in *"$cr_m"*) cr_fm_leak="$cr_fm_leak three:yes" ;; esac
+  cr_fm3_ok=no
+  if [ "$(c3_rc "$cr_fm3")" = 1 ] \
+     && printf '%s\n' "$cr_fm3" | grep -qF "01-inbox/three.md — C6 — tier '(withheld: it looks like a credential)' is not short" \
+     && printf '%s\n' "$cr_fm3" | grep -qF "01-inbox/three.md — C4 — created '(withheld: it looks like a credential)' is not a YYYY-MM-DD date" \
+     && printf '%s\n' "$cr_fm3" | grep -qF "01-inbox/three.md — C5 — last_verified '(withheld: it looks like a credential)' is not a YYYY-MM-DD date"; then
+    cr_fm3_ok=yes
+  fi
   if [ "$(c3_rc "$cr_fm")" = 1 ] && [ "$cr_fm_leak" = no ] \
      && printf '%s\n' "$cr_fm" | grep -qF "01-inbox/fm.md — C7 — type '(withheld: it looks like a credential)' is not one of" \
      && printf '%s\n' "$cr_fm" | grep -qF 'vault-check: 01-inbox/fm.md:3 — possible credential (GitHub token);' \
      && [ "$(c3_rc "$cr_fm2")" = 0 ] && [ "$(sentinel_violations "$cr_fm2")" = 0 ] \
-     && printf '%s\n' "$cr_fm2" | grep -qF 'vault-check: 01-inbox/ok.md:3 — possible credential (AWS access key id);'; then
-    ok "a token pasted as a frontmatter value is withheld from its C7 line, which still fails, and a valid value with such a comment still passes; both are named at their line"
+     && printf '%s\n' "$cr_fm2" | grep -qF 'vault-check: 01-inbox/ok.md:3 — possible credential (AWS access key id);' \
+     && [ "$cr_fm3_ok" = yes ]; then
+    ok "a token pasted as a tier, type, created or last_verified value is withheld from its C4-C7 line, which still fails, and a valid value with such a comment still passes; each is named at its line"
   else
-    bad "a token in a frontmatter value was printed or not reported, or a valid value with a token in its comment failed -- leaked: $cr_fm_leak, got: $(printf '%s || %s' "$cr_fm" "$cr_fm2" | tr '\n' '|' | cut -c1-600)"
+    bad "a token in a frontmatter value was printed or not reported, or a valid value with a token in its comment failed -- leaked: $cr_fm_leak, three: $cr_fm3_ok, got: $(printf '%s || %s || %s' "$cr_fm" "$cr_fm2" "$cr_fm3" | tr '\n' '|' | cut -c1-700)"
   fi
 
   # GREP_OPTIONS is unset, so a context option there changes nothing: the same

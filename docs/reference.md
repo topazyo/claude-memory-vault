@@ -478,7 +478,8 @@ numbers in rising order, as one told to print context lines, or to drop `-n`, wo
 note's text in them; `GREP_OPTIONS` is unset for that reason. A frontmatter value that is wrong
 and holds one of the patterns' opening words, its inline comment included, is printed as
 `(withheld: it looks like a credential)` in its C4–C7 line. Only the printed text changes: a
-valid value, comment and all, still passes. A note that holds none of the patterns' opening words is never handed to `grep`, so a
+valid value, comment and all, still passes. A note that holds none of the patterns' opening words
+is never handed to `grep`, so a
 clean vault costs no extra process, and one that does costs one `grep` unless a pattern matches.
 A clean scan prints nothing about credentials at all, so read the `DEGRADED` line, not silence, as
 the sign that it could not run.
