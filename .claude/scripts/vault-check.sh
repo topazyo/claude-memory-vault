@@ -24,6 +24,11 @@
 #   C9  tier, type, created and last_verified are each written as `key: value`
 #       once: not as "key":, 'key':, key : or key:value, and not twice
 #
+# And one report beside them (since 1.11.0): a line of a scanned note that looks
+# like a credential is named after the count line, by note and line number
+# only, never by its text. It changes no count and no exit code. See
+# "Credential lines" below.
+#
 # Exit:   0  at least one note scanned and no violations
 #         1  the vault has a problem. A note violates an invariant.
 #         2  this checker could not run, so it is saying nothing about the
@@ -36,6 +41,8 @@
 #         78 a scheduled pass set the tripwire, so nothing was checked and a
 #            human has to look first. The three runners use 78 for the same
 #            thing, so one number means one thing across all four.
+#         A credential line, or a credential scan that could not run over a
+#         note (DEGRADED), changes none of these (since 1.11.0).
 #
 # C6-C9 were advisory WARNING lines, printed after the count line and
 # changing neither the count nor the exit code, from 1.7.0 to 1.7.9. Release
@@ -64,6 +71,10 @@
 # below is inside a command substitution or feeds find's output, so an
 # exported CDPATH would put a path into either.
 unset CDPATH
+# BSD grep, and GNU grep before 3.6, read options from GREP_OPTIONS. A context
+# or colour option there would put note text into what the credential scan
+# reads as line numbers (it would then refuse it, see cred_scan).
+unset GREP_OPTIONS
 ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 TODAY="$(date +%F)"
 
@@ -165,6 +176,8 @@ fi
 #             spaces removed, quotes and any inline comment still on it, for
 #             yaml_scalar to read (C4-C7)
 #   spell     one C9 finding about how one of those keys is written
+#   cred      1 when some line holds what a credential pattern below begins
+#             with, else 0. Only such a note is read again by grep
 # The frontmatter is the lines after an opening fence on line 1, up to the next
 # fence line, the same anchored pattern vault-lint.sh uses. Before 1.7.0 this
 # took six processes a note (the fence, the frontmatter, two counts, two
@@ -184,9 +197,14 @@ note_facts() {
     BEGIN {
       us = sprintf("%c", 31); q = sprintf("%c", 39)
       split("tier type created last_verified", keys, " ")
-      fence = 0; f = 0; link = 0
+      fence = 0; f = 0; link = 0; cred = 0
     }
     index($0, "[[") { link = 1 }
+    # Every line, the body included, and before the fence rules below skip one.
+    # What each pattern in CRED_RES starts with, with no interval and no class
+    # name, which the awk macOS ships and old mawk do not read. Keep it a
+    # superset: a pattern added there and not here is never looked for.
+    /(api[_-]?key|secret|password|passwd|token)[^A-Za-z0-9]*[:=]|gh[pousr]_|github_pat_|glpat-|xox[abpr]-|sk-ant-|AKIA|AIza|-----BEGIN [A-Z ]*PRIVATE KEY-----/ { cred = 1 }
     NR == 1 { if ($0 ~ /^---[ \t\r]*$/) { fence = 1; f = 1 }; next }
     f && /^---[ \t\r]*$/ { f = 0; next }
     f {
@@ -228,6 +246,7 @@ note_facts() {
     END {
       printf "fence%s%d\n", us, fence
       printf "link%s%d\n", us, link
+      printf "cred%s%d\n", us, cred
       for (i = 1; i <= 4; i++) {
         k = keys[i]
         printf "n_%s%s%d\n", k, us, n[k] + 0
@@ -464,9 +483,125 @@ refuse_link() {  # refuse_link <rel> <why>
   refused=$((refused + 1))
 }
 
+# Credential lines (since 1.11.0). A secret pasted or clipped into a note is
+# named by note and line, so a person can redact it by hand, and never shown:
+# the report reaches a terminal, the commit gate's output, the runners' logs
+# and an agent's context. So grep -n's output goes straight to cut, which
+# keeps the line number and drops the rest, only a field that is all digits is
+# used, and no byte of a matching line is printed or logged. A hit changes no
+# count and no exit
+# code (AGENTS.md section 6): it is a report, as the archive lines are,
+# because a pattern matches by shape and prose can trip it.
+#
+# The list is the one .github/workflows/ci.yml scans the template's own
+# repository with, plus four prefixes from the Memory Defense list of
+# hindsightai/hindsight (memory_defense.py at ff633e0): github_pat_, glpat-,
+# xox[abpr]- and AIza. Each prefix is held to a word boundary there, ported
+# here as a byte that cannot be part of a token, or the line's edge. ci.yml
+# keeps its own copy, with the same four, and without the boundaries.
+#
+# grep -E, not awk: an interval such as {36} is read by every grep -E and not
+# by the awk macOS shipped or old mawk. LC_ALL=C so each range is the ASCII
+# bytes it names. -a so a note holding a NUL byte is read, not skipped as
+# binary. note_facts's cred key decides which notes are read at all.
+CRED_LABELS=()
+CRED_RES=()
+cred_pattern() {  # cred_pattern <label> <ERE>
+  CRED_LABELS+=("$1")
+  CRED_RES+=("$2")
+}
+cred_pattern 'key=value' "(api[_-]?key|secret|password|passwd|token)[[:space:]]*[:=][[:space:]]*[\"']?[A-Za-z0-9/+_-]{20,}"
+cred_pattern 'GitHub token' '(^|[^A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36}([^A-Za-z0-9_]|$)'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'GitHub fine-grained token' '(^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{60,}'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'GitLab token' '(^|[^A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,}'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'Slack token' '(^|[^A-Za-z0-9_])xox[abpr]-[0-9A-Za-z-]{10,}'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'Anthropic key' '(^|[^A-Za-z0-9_])sk-ant-[A-Za-z0-9_-]{20,}'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'AWS access key id' '(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'Google API key' '(^|[^A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}([^A-Za-z0-9_]|$)'  # collation-ok: grep ERE under LC_ALL=C
+cred_pattern 'private key block' '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+
+# What the scan found, printed after the count line: one line per hit, and how
+# many notes grep could not read.
+CRED_OUT=""
+cred_hits=0
+cred_degraded=0
+
+# cred_unread <shown rel> <why> - the note could not be scanned, said on stderr
+# and counted for the DEGRADED line after the count line.
+cred_unread() {
+  printf 'vault-check: the credential scan could not read %s (%s), so it was not checked for credentials.\n' "$1" "$2" >&2
+  cred_degraded=$((cred_degraded + 1))
+}
+
+# cred_scan <file> <rel> - adds a report line to CRED_OUT for each line of the
+# note a pattern matches. One grep -q over every pattern first, which prints
+# nothing, so a note the prefilter sent here for a word in prose costs one
+# process; the patterns one at a time only when it matched. Anything but a
+# clean answer is not "no match", and none of the note's hits is reported then:
+# grep exiting 2 or more (an error, or 127 when it is not installed), cut
+# failing, a match that gave no line number, or a field that is not all
+# digits, which is what a grep told to print context lines (GREP_OPTIONS, or a
+# wrapper) gives, with the matching text in it. The note counts as one the
+# scan could not read. So a field that is not a number is never printed.
+cred_scan() {
+  local file="$1" i=0 nums n rc shown_rel out="" hits=0
+  local -a args
+  show "$2"; shown_rel="$SHOWN"
+  args=()
+  while [ "$i" -lt "${#CRED_RES[@]}" ]; do
+    args+=(-e "${CRED_RES[$i]}")
+    i=$((i + 1))
+  done
+  LC_ALL=C grep -aqE "${args[@]}" -- "$file" 2>/dev/null
+  rc=$?
+  [ "$rc" -eq 1 ] && return
+  if [ "$rc" -ne 0 ]; then
+    cred_unread "$shown_rel" "grep exited $rc"
+    return
+  fi
+  i=0
+  while [ "$i" -lt "${#CRED_RES[@]}" ]; do
+    # 199 when cut failed, so an empty result from a broken cut is not read
+    # as no match.
+    nums="$(LC_ALL=C grep -anE -e "${CRED_RES[$i]}" -- "$file" 2>/dev/null | cut -d: -f1
+      s=("${PIPESTATUS[@]}"); [ "${s[1]}" = 0 ] || exit 199; exit "${s[0]}")"
+    rc=$?
+    if [ "$rc" -eq 199 ]; then
+      cred_unread "$shown_rel" "cut failed"
+      return
+    elif [ "$rc" -ge 2 ]; then
+      cred_unread "$shown_rel" "grep exited $rc"
+      return
+    elif [ "$rc" -eq 0 ] && [ -z "$nums" ]; then
+      cred_unread "$shown_rel" "grep matched and gave no line number"
+      return
+    fi
+    # Line by line by parameter expansion, not word splitting, so nothing in
+    # the output is ever taken for a glob.
+    while [ -n "$nums" ]; do
+      n="${nums%%$'\n'*}"
+      case "$nums" in
+        *$'\n'*) nums="${nums#*$'\n'}" ;;
+        *) nums="" ;;
+      esac
+      case "$n" in
+        ''|*[!0123456789]*)
+          cred_unread "$shown_rel" "grep gave something other than a line number"
+          return
+          ;;
+      esac
+      out+="vault-check: $shown_rel:$n — possible credential (${CRED_LABELS[$i]}); do not open this line, redact it by hand. An agent must not Read or quote it."$'\n'
+      hits=$((hits + 1))
+    done
+    i=$((i + 1))
+  done
+  CRED_OUT+="$out"
+  cred_hits=$((cred_hits + hits))
+}
+
 check_note() {
   local file="$1" rel="${2:-}" facts line key val created="" verified="" created_ok verified_ok tierv typev
-  local fence=0 haslink=0 n_tier=0 n_type=0 r_tier="" r_type="" spells=""
+  local fence=0 haslink=0 n_tier=0 n_type=0 r_tier="" r_type="" spells="" cred=0
   files=$((files + 1))
   [ -n "$rel" ] || rel="${file#"$ROOT"/}"
 
@@ -483,6 +618,7 @@ check_note() {
     case "$key" in
       fence) fence="$val" ;;
       link) haslink="$val" ;;
+      cred) cred="$val" ;;
       n_tier) n_tier="$val" ;;
       n_type) n_type="$val" ;;
       r_created) yaml_scalar "$val"; created="$SCALAR" ;;
@@ -492,6 +628,10 @@ check_note() {
       spell) spells+="$val"$'\n' ;;
     esac
   done
+
+  # Before the C1 return below: a note with no frontmatter can hold a pasted
+  # secret as well as any other.
+  [ "$cred" = 1 ] && cred_scan "$file" "$rel"
 
   if [ "$fence" != 1 ]; then
     report "$rel" "C1" "first line is not a bare --- fence"
@@ -737,6 +877,16 @@ fi
 # the same reason (1.7.1).
 if [ "$UNREAD_WALK" -eq 1 ]; then
   printf 'vault-check: a content-tier folder could not be read in full, so the notes in it were not checked; stderr says which, and the exit code is 2 unless a note violates an invariant.\n'
+fi
+# Credential lines, in both modes, and nothing at all when there is neither a
+# hit nor a note the scan could not read, so a clean run prints what it did
+# before 1.11.0. Neither changes the exit code.
+if [ "$cred_hits" -gt 0 ]; then
+  printf '%s' "$CRED_OUT"
+  printf 'vault-check: %s possible credential(s) named above, by note and line only; the exit code does not change for them.\n' "$cred_hits"
+fi
+if [ "$cred_degraded" -gt 0 ]; then
+  printf 'vault-check: DEGRADED - the credential scan could not run over %s note(s) (grep failed or is missing), so this run says nothing about credentials in them; stderr names them.\n' "$cred_degraded"
 fi
 
 # A scan that examined nothing proves nothing. Fail it, so a caller that only

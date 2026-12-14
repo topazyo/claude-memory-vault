@@ -841,7 +841,11 @@ jobs:
           # Only file:line is printed, not the line itself: in a vault this step
           # runs unguarded, and a real secret printed into the job log would stay
           # there after the commit is fixed.
-          hits="$(git grep -nIE '(api[_-]?key|secret|password|passwd|token)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' | cut -d: -f1,2)" || :
+          # Since 1.11.0 .claude/scripts/vault-check.sh carries the same list for
+          # the content tiers of every vault, the last four prefixes included.
+          # This copy scans every tracked file and holds no word boundary, so it
+          # is the wider of the two. Change one, change the other.
+          hits="$(git grep -nIE '(api[_-]?key|secret|password|passwd|token)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|github_pat_[A-Za-z0-9_]{60,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{35}' | cut -d: -f1,2)" || :
           if [ -n "$hits" ]; then
             printf '%s\n' "$hits"
             echo "::error::possible secret committed"
