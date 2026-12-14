@@ -40,9 +40,9 @@ such scan was a step of the template's own CI, which no vault receives.
   number only, never by its text, with a total. A note none of the patterns' opening words
   appears in is not read again, so a clean vault costs no extra process. **A hit changes no count
   and no exit code**: a pattern matches by shape, and prose can trip it. When the scan cannot give
-  a clean answer for a note (`grep` failing or missing, or printing anything but line numbers), a
-  `DEGRADED - the credential scan` line says so and none of that note's findings is printed.
-  `docs/reference.md` §4.1 lists the patterns and the known limits.
+  a clean answer for a note (`grep` failing or missing, or printing anything but the note's own
+  line numbers), a `DEGRADED - the credential scan` line says so and none of that note's findings
+  is printed. `docs/reference.md` §4.1 lists the patterns and the known limits.
 - **The dream and promotion runners log those lines.** Their check runs on exactly the files a
   pass is about to commit, and its output reached the log only when it failed. A `CREDENTIAL:`
   line now carries any credential lines into the log, and says that the pass's run log may hold
@@ -50,30 +50,36 @@ such scan was a step of the template's own CI, which no vault receives.
 - **The rules say not to open a flagged line.** `AGENTS.md` §6, `.claude/rules/security.md`,
   `.claude/rules/untrusted-captures.md` and the onboard-project skill tell an agent never to read a
   line the check names, because that would put the secret into its context; the owner redacts it.
-- Twelve controls in the suite (`cred-*`): each pattern named at its line, lookalikes silent, no
-  byte of a token on stdout or stderr, the exit code, count line and order of lines unchanged, CRLF
-  notes, named mode, a note with no frontmatter, the templates prune, a failing `grep`, a `grep`
-  that prints context lines, the commit gate, and the runner's log. Every token in them is put
-  together while the suite runs.
+- Sixteen controls in the suite (`cred-*`): each pattern and key name named at its line,
+  lookalikes silent, no byte of a token on stdout or stderr, the exit code, count line and order
+  of lines unchanged, CRLF notes, named mode, a note with no frontmatter, the templates prune, a
+  failing `grep`, a `grep` that prints context lines or a line number the note does not have,
+  `GREP_OPTIONS`, a token in a frontmatter value, the commit gate, and the runner's log for a
+  found line and for a scan that could not run. Every token in them is put together while the
+  suite runs.
 
 ### Changed
 
+- **A frontmatter value that looks like a credential is withheld** from the C4–C7 line that
+  prints it, as `(withheld: it looks like a credential)`. The note still fails the check.
 - The template's own CI credential step scans for the same four new prefixes.
 
 ### Adopting this
 
 1. **Take the changed files.** If you edited `vault-check.sh`, `lib/runner-common.sh` or
    `run-tests.sh`, merge: the new code is one rule in `note_facts`'s awk program, an
-   `unset GREP_OPTIONS` at the top, two functions and the pattern list before `check_note`, one
-   call in `check_note`, the lines after the count line, one block in `commit_owned`, and new
-   blocks in three sections of the suite.
+   `unset GREP_OPTIONS` at the top, a withheld-value test and a `lines` fact in `note_facts`,
+   three functions and the pattern list before `check_note`, one call in `check_note`, the lines
+   after the count line, two blocks in `commit_owned`, and new blocks in three sections of the
+   suite.
 2. **Run `bash .claude/scripts/vault-check.sh` once.** If it names a line, open that note yourself,
    not through an agent, and replace the secret by hand; rotate it if it was real, because a
    committed note keeps it in the history. If the line is ordinary prose, reword it. Nothing
    refuses over it either way, so there is nothing else to do.
 3. A caller that reads the exit code or the count line needs no change. One that expects nothing
    on stdout after the count line of a `--` scan but a refused-link line now also sees the
-   credential lines.
+   credential lines and the `DEGRADED - the credential scan` line. One that matches a C4–C7 line
+   by the value it prints sees the withheld placeholder for a value shaped like a credential.
 4. **If your vault's repository has its own copy of `.github/workflows/ci.yml`** (a vault made with
    "Use this template" gets one, and no update ever changes it), add
    `|github_pat_[A-Za-z0-9_]{60,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{35}`

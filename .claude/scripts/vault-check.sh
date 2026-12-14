@@ -178,6 +178,8 @@ fi
 #   spell     one C9 finding about how one of those keys is written
 #   cred      1 when some line holds what a credential pattern below begins
 #             with, else 0. Only such a note is read again by grep
+#   lines     how many lines the note has, the bound for a line number grep
+#             gives the credential scan
 # The frontmatter is the lines after an opening fence on line 1, up to the next
 # fence line, the same anchored pattern vault-lint.sh uses. Before 1.7.0 this
 # took six processes a note (the fence, the frontmatter, two counts, two
@@ -224,6 +226,9 @@ note_facts() {
             sub(/^[^:]*:[ \t]*/, "", v)
             gsub(/\r/, "", v)
             sub(/[ \t\r]+$/, "", v)
+            # C4-C7 print this value. One that holds what a credential
+            # pattern starts with is withheld (1.11.0); the check still fails it.
+            if (v ~ /(api[_-]?key|secret|password|passwd|token)[^A-Za-z0-9]*[:=]|gh[pousr]_|github_pat_|glpat-|xox[abpr]-|sk-ant-|AKIA|AIza|PRIVATE KEY/) v = "(withheld: it looks like a credential)"  # collation-ok: an awk regex under LC_ALL=C
             raw[k] = v
           }
           continue
@@ -247,6 +252,7 @@ note_facts() {
       printf "fence%s%d\n", us, fence
       printf "link%s%d\n", us, link
       printf "cred%s%d\n", us, cred
+      printf "lines%s%d\n", us, NR
       for (i = 1; i <= 4; i++) {
         k = keys[i]
         printf "n_%s%s%d\n", k, us, n[k] + 0
@@ -544,7 +550,7 @@ cred_unread() {
 # wrapper) gives, with the matching text in it. The note counts as one the
 # scan could not read. So a field that is not a number is never printed.
 cred_scan() {
-  local file="$1" i=0 nums n rc shown_rel out="" hits=0
+  local file="$1" max="${3:-0}" i=0 nums n prev rc shown_rel out="" hits=0
   local -a args
   show "$2"; shown_rel="$SHOWN"
   args=()
@@ -577,7 +583,10 @@ cred_scan() {
       return
     fi
     # Line by line by parameter expansion, not word splitting, so nothing in
-    # the output is ever taken for a glob.
+    # the output is ever taken for a glob. A number must also be one of the
+    # note's lines, and rise, as grep -n's do: a grep that dropped -n would
+    # give note text that happens to be digits.
+    prev=0
     while [ -n "$nums" ]; do
       n="${nums%%$'\n'*}"
       case "$nums" in
@@ -590,6 +599,11 @@ cred_scan() {
           return
           ;;
       esac
+      if [ "${#n}" -gt 18 ] || [ "$n" -le "$prev" ] || [ "$n" -gt "$max" ]; then
+        cred_unread "$shown_rel" "grep gave a line number the note does not have"
+        return
+      fi
+      prev="$n"
       out+="vault-check: $shown_rel:$n — possible credential (${CRED_LABELS[$i]}); do not open this line, redact it by hand. An agent must not Read or quote it."$'\n'
       hits=$((hits + 1))
     done
@@ -601,7 +615,7 @@ cred_scan() {
 
 check_note() {
   local file="$1" rel="${2:-}" facts line key val created="" verified="" created_ok verified_ok tierv typev
-  local fence=0 haslink=0 n_tier=0 n_type=0 r_tier="" r_type="" spells="" cred=0
+  local fence=0 haslink=0 n_tier=0 n_type=0 r_tier="" r_type="" spells="" cred=0 nlines=0
   files=$((files + 1))
   [ -n "$rel" ] || rel="${file#"$ROOT"/}"
 
@@ -619,6 +633,7 @@ check_note() {
       fence) fence="$val" ;;
       link) haslink="$val" ;;
       cred) cred="$val" ;;
+      lines) nlines="$val" ;;
       n_tier) n_tier="$val" ;;
       n_type) n_type="$val" ;;
       r_created) yaml_scalar "$val"; created="$SCALAR" ;;
@@ -631,7 +646,7 @@ check_note() {
 
   # Before the C1 return below: a note with no frontmatter can hold a pasted
   # secret as well as any other.
-  [ "$cred" = 1 ] && cred_scan "$file" "$rel"
+  [ "$cred" = 1 ] && cred_scan "$file" "$rel" "$nlines"
 
   if [ "$fence" != 1 ]; then
     report "$rel" "C1" "first line is not a bare --- fence"
@@ -886,7 +901,7 @@ if [ "$cred_hits" -gt 0 ]; then
   printf 'vault-check: %s possible credential(s) named above, by note and line only; the exit code does not change for them.\n' "$cred_hits"
 fi
 if [ "$cred_degraded" -gt 0 ]; then
-  printf 'vault-check: DEGRADED - the credential scan could not run over %s note(s) (grep failed or is missing), so this run says nothing about credentials in them; stderr names them.\n' "$cred_degraded"
+  printf 'vault-check: DEGRADED - the credential scan could not run over %s note(s) (grep or cut failed, or grep gave something other than line numbers), so this run says nothing about credentials in them; stderr names them.\n' "$cred_degraded"
 fi
 
 # A scan that examined nothing proves nothing. Fail it, so a caller that only

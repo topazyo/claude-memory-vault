@@ -178,13 +178,13 @@ violates an invariant, so `0 violation(s) across N` with exit 2 means some notes
 On a full scan only, a `vault-check: N note(s) could not be read` line means the same for notes
 the scan listed and could not open, and a `vault-check: a content-tier folder could not be read in
 full` line for a folder `find` could not read. Then, in both modes and since 1.11.0, one
-`vault-check: <note>:<line> — possible credential (<kind>); ...` line for each line of a checked
-note that looks like a credential, and a total, or a `vault-check: DEGRADED - the credential scan`
-line when `grep` could not read a note. These change no count and no exit code. **Never open a
-line one names to check it**, by any tool: reading it would put the secret into your context and
-your output. Tell the owner the note and line, and leave the redaction to them. A scan narrowed
-with `--` prints nothing on stdout after the count line except the refused line and the
-credential lines. The violation lines themselves, C6–C9 among them, come before the count line,
+`vault-check: <note>:<line> — possible credential (<kind>); ...` line for each match in a checked
+note, a line two patterns match being named twice, and a total, or a
+`vault-check: DEGRADED - the credential scan` line when the scan could not read a note. These
+change no count and no exit code. **Never open a line one names to check it**, by any tool:
+reading it would put the secret into your context and your output. Tell the owner the note and
+line, and leave the redaction to them. A scan narrowed with `--` prints nothing on stdout after
+the count line except the refused line, the credential lines and that `DEGRADED` line. The violation lines themselves, C6–C9 among them, come before the count line,
 one `<note> — C<n> — <what>` line each.
 
 `0 violations across 0 files` is not a pass, and the script exits **2** with a `VACUOUS` message

@@ -3448,6 +3448,9 @@ commit_owned() {
   if ! CLAUDE_PROJECT_DIR="$root" bash "$root/.claude/scripts/vault-check.sh" -- "${paths[@]}" > "$snap/check.out" 2>&1; then
     printf '[%s] CHECK-FAILED: vault-check rejected the pass'"'"'s files, so none of them was committed:\n' "$(ts)" >> "$log"
     sed 's/^/    /' "$snap/check.out" >> "$log"
+    if awk 'index($0, " — possible credential (") { f = 1 } END { exit !f }' "$snap/check.out" 2>/dev/null; then
+      printf '[%s] CREDENTIAL: the check output above also names lines that look like a credential. Redact each by hand without opening it through an agent. The pass'"'"'s run log beside this log, and any run output kept in the state directory, record what the agent read and wrote, so they may hold the same text: redact or delete them too.\n' "$(ts)" >> "$log"
+    fi
     return 5
   fi
   # A line that looks like a credential does not fail the check (since 1.11.0),
@@ -3463,7 +3466,7 @@ commit_owned() {
     printf '[%s] CREDENTIAL: vault-check could not scan some of the pass'"'"'s files for credentials (DEGRADED), so nothing is known about credentials in them. They are committed with the rest.\n' "$(ts)" >> "$log"
   fi
   if [ "${cred_found:-0}" != 0 ] || [ "${cred_unscanned:-0}" != 0 ]; then
-    awk 'index($0, " — possible credential (") || index($0, " possible credential(s) named above") || index($0, "vault-check: DEGRADED - the credential scan") == 1 { print "    " $0 }' "$snap/check.out" >> "$log"
+    awk 'index($0, " — possible credential (") || index($0, " possible credential(s) named above") || index($0, "vault-check: DEGRADED - the credential scan") == 1 || index($0, "vault-check: the credential scan could not read ") == 1 { print "    " $0 }' "$snap/check.out" >> "$log"
   fi
 
   timeout="$(uint_setting RUNNER_GIT_TIMEOUT 120 1 "$log")"

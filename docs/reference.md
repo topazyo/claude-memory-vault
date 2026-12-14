@@ -443,7 +443,8 @@ fine-grained token (`github_pat_`), a GitLab token (`glpat-`), a Slack token (`x
 `xoxp-`, `xoxr-`), an Anthropic key (`sk-ant-`), an AWS access key id (`AKIA` and 16 characters)
 and a Google API key (`AIza` and 35 characters); and a
 `-----BEGIN ... PRIVATE KEY-----` line. A prefix inside a longer word (`xghp_...`) is not
-matched, nor is a fixed-length one that runs on past its length. The first, the GitHub, Anthropic
+matched, nor is a fixed-length one that runs on past its length into a letter, digit or `_`
+(a Google key followed by `-` is matched, as in Hindsight). The first, the GitHub, Anthropic
 and AWS patterns and the private key line are the list `.github/workflows/ci.yml` has scanned
 the template's own repository with; the GitHub fine-grained, GitLab, Slack and Google prefixes
 come from the Memory Defense list of [Hindsight](https://github.com/hindsightai/hindsight).
@@ -461,9 +462,9 @@ retention pass archives drops out of the scan with it, flagged or not. Known lim
   match slightly more than Hindsight's;
 - an `awk` that stops reading a line at a NUL byte, as the one macOS ships may, does not see a
   token after a NUL on the same line (unmeasured);
-- the C4–C7 violation lines print a note's `created`, `last_verified`, `tier` and `type` values,
-  so a secret pasted into one of those keys is printed there, and copied into a runner's log when
-  the pass fails its check;
+- an `awk` that decodes UTF-8 whatever the locale, as the second edition of the one true awk does,
+  could read an invalid byte just before a token as part of one character and so miss the token
+  (unmeasured; neither macOS's awk nor the CI runners' is that edition);
 - a note name that holds a `:` makes `<note>:<line>` ambiguous: the number after the last `:` is
   the line;
 - ci.yml's copy, which scans every tracked file of a repository that keeps that workflow, has no
@@ -472,9 +473,11 @@ retention pass archives drops out of the scan with it, flagged or not. Known lim
 When the scan cannot give a clean answer for a note, stderr names the note and why, a
 `vault-check: DEGRADED - the credential scan could not run over N note(s)` line follows the count
 line, none of that note's findings is printed, and the exit code still does not change. That is
-`grep` failing or missing, `cut` failing, or `grep` printing anything but line numbers, as one
-told to print context lines would, with the note's text in them; `GREP_OPTIONS` is unset for that
-reason. A note that holds none of the patterns' opening words is never handed to `grep`, so a
+`grep` failing or missing, `cut` failing, or `grep` printing anything but the note's own line
+numbers in rising order, as one told to print context lines, or to drop `-n`, would, with the
+note's text in them; `GREP_OPTIONS` is unset for that reason. A frontmatter value that holds one
+of the patterns' opening words is printed as `(withheld: it looks like a credential)` in its
+C4–C7 line, which still fails. A note that holds none of the patterns' opening words is never handed to `grep`, so a
 clean vault costs no extra process, and one that does costs one `grep` unless a pattern matches.
 A clean scan prints nothing about credentials at all, so read the `DEGRADED` line, not silence, as
 the sign that it could not run.
@@ -564,9 +567,12 @@ a lint that does nothing and a lint that found nothing wrong print the same thin
   credential pattern, put together while the suite runs, is named at its note and line;
   lookalikes stay silent; no byte of a token reaches stdout or stderr; the exit code, the count
   line and the order of the lines after it do not change; a CRLF note, a named note and a note
-  with no frontmatter are scanned, and a template is not; a failing `grep`, and one that prints
-  context lines, give `DEGRADED`; the commit gate lets the commit through and shows the line;
-  and a dream pass logs the line under `CREDENTIAL:` with no byte of the token in any log.
+  with no frontmatter are scanned, and a template is not; a failing `grep`, one that prints
+  context lines and one that gives a line number past the note's end give `DEGRADED`;
+  `GREP_OPTIONS` changes nothing; a token pasted as a frontmatter value is withheld from its C7
+  line; the commit gate lets the commit through and shows the line; and a dream pass logs the
+  line under `CREDENTIAL:` with no byte of the token in any log, and logs a scan that could not
+  run with the journal it could not read.
 - **Vacuity guard** — the suite fails if the checker reports `across 0 file`.
 - **Lint argument mode** — every named file is linted, a conformant file after `--` stays silent,
   stdin is ignored when arguments are present, and hook JSON with a top-level `file_path` is read.
@@ -2086,7 +2092,9 @@ they are its new long-tier notes and its promotion report. The runner records th
 `vault-check.sh` on exactly those files and exits **5** (CHECK-FAILED) when any fails. When the
 check passes but names lines that look like a credential (§ 4.1, since 1.11.0), or could not scan
 a file for them, the log gets a `CREDENTIAL:` line with those lines under it, by file and line
-number only, and the files are committed anyway: the check reports them and does not refuse. It then
+number only, naming each file it could not scan, and the files are committed anyway: the check
+reports them and does not refuse. A check that fails for another reason and also names such a
+line gets the same `CREDENTIAL:` advice under its `CHECK-FAILED` output. It then
 runs `git add -- <files>` and `git commit --only -- <files>` with `core.hooksPath` pointed at an
 empty folder (on Windows handed to git as a drive path, as under Script integrity), each step
 under the watchdog with `RUNNER_GIT_TIMEOUT`, so a signing prompt cannot
