@@ -3416,7 +3416,7 @@ index_blob() {
 commit_owned() {
   local root="$1" pass="$2" owned="$3" predirty="$4" snap="$5" log="$6"
   local hooks="$5/nohooks" agent_rc="${RUN_RC:-0}" agent_timed_out="${RUN_TIMED_OUT:-0}" p blob got timeout step idx rc=0
-  local agent_stalled="${RUN_STALLED:-0}" agent_kill_failed="${RUN_KILL_FAILED:-0}"
+  local agent_stalled="${RUN_STALLED:-0}" agent_kill_failed="${RUN_KILL_FAILED:-0}" cred_found cred_unscanned
   local -a paths
   paths=()
   [ -s "$owned" ] || return 0
@@ -3448,7 +3448,25 @@ commit_owned() {
   if ! CLAUDE_PROJECT_DIR="$root" bash "$root/.claude/scripts/vault-check.sh" -- "${paths[@]}" > "$snap/check.out" 2>&1; then
     printf '[%s] CHECK-FAILED: vault-check rejected the pass'"'"'s files, so none of them was committed:\n' "$(ts)" >> "$log"
     sed 's/^/    /' "$snap/check.out" >> "$log"
+    if awk 'index($0, " — possible credential (") { f = 1 } END { exit !f }' "$snap/check.out" 2>/dev/null; then
+      printf '[%s] CREDENTIAL: the check output above also names lines that look like a credential. Redact each by hand without opening it through an agent. The pass'"'"'s run log beside this log, and any run output kept in the state directory, record what the agent read and wrote, so they may hold the same text: redact or delete them too.\n' "$(ts)" >> "$log"
+    fi
     return 5
+  fi
+  # A line that looks like a credential does not fail the check (since 1.11.0),
+  # so the output above is logged only on failure and these would be lost. They
+  # name a note and a line, never the text, so they can be logged as they are.
+  # awk's index, not grep: the lines may be there because grep failed.
+  cred_found="$(awk 'index($0, " — possible credential (") { n++ } END { print n + 0 }' "$snap/check.out" 2>/dev/null)"
+  cred_unscanned="$(awk 'index($0, "vault-check: DEGRADED - the credential scan") == 1 { n++ } END { print n + 0 }' "$snap/check.out" 2>/dev/null)"
+  if [ "${cred_found:-0}" != 0 ]; then
+    printf '[%s] CREDENTIAL: vault-check named lines in the pass'"'"'s files that look like a credential. The check reports and does not refuse, so the files are committed with the rest, and the lines are in the history. Redact each line by hand without opening it through an agent. The pass'"'"'s run log beside this log, and any run output kept in the state directory, record what the agent read and wrote, so they may hold the same text: redact or delete them too.\n' "$(ts)" >> "$log"
+  fi
+  if [ "${cred_unscanned:-0}" != 0 ]; then
+    printf '[%s] CREDENTIAL: vault-check could not scan some of the pass'"'"'s files for credentials (DEGRADED), so nothing is known about credentials in them. They are committed with the rest.\n' "$(ts)" >> "$log"
+  fi
+  if [ "${cred_found:-0}" != 0 ] || [ "${cred_unscanned:-0}" != 0 ]; then
+    awk 'index($0, " — possible credential (") || index($0, " possible credential(s) named above") || index($0, "vault-check: DEGRADED - the credential scan") == 1 || index($0, "vault-check: the credential scan could not read ") == 1 { print "    " $0 }' "$snap/check.out" >> "$log"
   fi
 
   timeout="$(uint_setting RUNNER_GIT_TIMEOUT 120 1 "$log")"

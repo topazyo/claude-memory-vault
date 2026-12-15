@@ -16,7 +16,8 @@ Applies to all work in this vault.
   stops a read of `**/credentials*` or `~/.ssh/**`; this rule and your own permission prompts are
   the control.
 - Never hardcode or echo secrets, tokens, API keys, passwords, or private keys.
-- If a note contains a secret, do not repeat it in output or logs; flag it for redaction.
+- If a note contains a secret, do not repeat it in output or logs; flag it for redaction. A line
+  `vault-check.sh` names as a `possible credential` is one: never open it to check.
 
 ## Vault data handling
 

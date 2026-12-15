@@ -25,6 +25,76 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.11.0 — 2026-12-14
+
+`vault-check.sh` now names lines that look like a credential, in every vault. Until now the only
+such scan was a step of the template's own CI, which no vault receives.
+
+### Added
+
+- **Credential lines in `vault-check.sh`.** Every note it checks, in a full scan or named after
+  `--`, is also read for a line that looks like a secret: a key name such as `password:` or
+  `api_key=` followed by a long value, a GitHub, GitHub fine-grained, GitLab, Slack, Anthropic,
+  AWS or Google token prefix, or a private key header. Each one found is named after the count
+  line as `vault-check: <note>:<line> — possible credential (<kind>); ...`, by note and line
+  number only, never by its text, with a total. A note none of the patterns' opening words
+  appears in is not read again, so a clean vault costs no extra process. **A hit changes no count
+  and no exit code**: a pattern matches by shape, and prose can trip it. When the scan cannot give
+  a clean answer for a note (`grep` failing or missing, or printing anything but the note's own
+  line numbers), a `DEGRADED - the credential scan` line says so and none of that note's findings
+  is printed. `docs/reference.md` §4.1 lists the patterns and the known limits.
+- **The dream and promotion runners log those lines.** Their check runs on exactly the files a
+  pass is about to commit, and its output reached the log only when it failed. A `CREDENTIAL:`
+  line now carries any credential lines into the log, and says that the pass's run log may hold
+  the same text. The files are committed as before.
+- **The rules say not to open a flagged line.** `AGENTS.md` §6, `.claude/rules/security.md`,
+  `.claude/rules/untrusted-captures.md` and the onboard-project skill tell an agent never to read a
+  line the check names, because that would put the secret into its context; the owner redacts it.
+- Sixteen controls in the suite (`cred-*`): each pattern and key name named at its line,
+  lookalikes silent, no byte of a token on stdout or stderr, the exit code, count line and order
+  of lines unchanged, CRLF notes, named mode, a note with no frontmatter, the templates prune, a
+  failing `grep`, a `grep` that prints context lines or a line number the note does not have,
+  `GREP_OPTIONS`, a token in a frontmatter value, the commit gate, and the runner's log for a
+  found line and for a scan that could not run. Every token in them is put together while the
+  suite runs.
+
+### Changed
+
+- **A frontmatter value that looks like a credential is withheld** from the C4–C7 line that
+  prints it, as `(withheld: it looks like a credential)`. Only the printed text changes: a wrong
+  value still fails, and a valid one with such a word in its inline comment still passes.
+- The template's own CI credential step scans for the same four new prefixes.
+
+### Adopting this
+
+1. **Take the changed files.** If you edited `vault-check.sh`, `lib/runner-common.sh` or
+   `run-tests.sh`, merge: the new code is one rule in `note_facts`'s awk program, an
+   `unset GREP_OPTIONS` at the top, a withheld-value test and a `lines` fact in `note_facts`,
+   three functions and the pattern list before `check_note`, one call in `check_note`, the lines
+   after the count line, two blocks in `commit_owned`, and new blocks in three sections of the
+   suite.
+2. **Run `bash .claude/scripts/vault-check.sh` once.** If it names a line, open that note yourself,
+   not through an agent, and replace the secret by hand; rotate it if it was real, because a
+   committed note keeps it in the history. If the line is ordinary prose, reword it. Nothing
+   refuses over it either way, so there is nothing else to do.
+3. A caller that reads the exit code or the count line needs no change. One that expects nothing
+   on stdout after the count line of a `--` scan but a refused-link line now also sees the
+   credential lines and the `DEGRADED - the credential scan` line. One that matches a C4–C7 line
+   by the value it prints sees the withheld placeholder for a value shaped like a credential.
+4. **If your vault's repository has its own copy of `.github/workflows/ci.yml`** (a vault made with
+   "Use this template" gets one, and no update ever changes it), add
+   `|github_pat_[A-Za-z0-9_]{60,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{35}`
+   to the end of the pattern in its "No credentials committed" step if you want it to look for
+   the same prefixes.
+5. The shipped files this release touches are `.claude/scripts/vault-check.sh`,
+   `.claude/scripts/lib/runner-common.sh`, `.claude/scripts/run-tests.sh`,
+   `.claude/rules/security.md`, `.claude/rules/untrusted-captures.md`,
+   `.claude/skills/onboard-project/SKILL.md`, `.agents/skills/onboard-project/SKILL.md`,
+   `AGENTS.md`, `README.md`, `docs/reference.md` and `docs/setup.md`, plus `VERSION`, this file and
+   `.claude/template-manifest`.
+
+---
+
 ## 1.10.0 — 2026-12-04
 
 Claude now sees the lint's findings, and scheduled passes log what they used.

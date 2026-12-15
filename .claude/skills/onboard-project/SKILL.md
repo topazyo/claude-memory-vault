@@ -81,7 +81,8 @@ order — later steps reference the slug and paths the earlier ones fix.
      breaks. A path that points nowhere fails silently.
    - Run `bash .claude/scripts/vault-check.sh` from the vault root. It reports and never
      repairs. `0 violations across 0 files` means it scanned nothing — that is a broken
-     invocation, not a pass.
+     invocation, not a pass. If it names a `possible credential` line, tell the owner the note
+     and line, and never open that line yourself.
 
 9. **Report what you could not verify.** Name every step you skipped, guessed, or could not
    confirm — a repo path you were told rather than checked, a `vault-check.sh` run that would not

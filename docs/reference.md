@@ -380,7 +380,8 @@ files vanishing between the two walks can cancel out such a folder's notes in th
 | **C9** | `tier`, `type`, `created` and `last_verified` are each written once, as `key: value`. | One of them is also written as `"key":`, `'key':` or `key :`, or with its value straight after the colon, or appears more than once. |
 
 **That list is exhaustive.** C1–C9 are everything the script reports as a violation, each as a
-`<note> — C<n> — <what>` line before the count line. In particular there is *no* check that a
+`<note> — C<n> — <what>` line before the count line. The credential lines below are a report
+after the count line, not a violation. In particular there is *no* check that a
 long-tier note carries a `last_verified` at all. Freshness pressure comes from the dashboard
 queries and the dream-agent's trust sweep, which are prompts and views, not gates.
 
@@ -410,6 +411,78 @@ parsing and no locale dependency.
 **It is report-only.** It never writes to a note, never stamps, never repairs. Repair is a human
 act — an automated fix here would clear the alarm without establishing the fact, the same failure
 as an unearned freshness stamp.
+
+**Credential lines (since 1.11.0).** Every note the scan checks, in either mode, is also read for
+lines that look like a credential, and each one found is named after the count line by note and
+line number, never by its text:
+
+```
+vault-check: 01-inbox/clip.md:12 — possible credential (GitHub token); do not open this line, redact it by hand. An agent must not Read or quote it.
+vault-check: 1 possible credential(s) named above, by note and line only; the exit code does not change for them.
+```
+
+A hit is a report, not a violation: it changes neither the count nor the exit code, so a clean
+vault with a flagged line still exits 0 and the commit gate lets the commit through, showing the
+lines. A pattern matches by shape, and ordinary prose such as `token: ` followed by a long
+identifier can trip it, which is why it does not refuse. Open the note in an editor, go to the
+line, and replace the secret by hand (`.claude/rules/security.md`); rotate it if it was real. An
+agent told about such a line must not read it to check, because reading it puts the secret into
+its context. In a vault that is a git repository the dream and promotion runners copy these
+lines into their log under a `CREDENTIAL:` line when a pass writes one, and commit the pass's
+files anyway (§ 4.3). The pass's run log (`dream-agent.run.log` or `promotion-agent.run.log`), and
+any run output a runner keeps in its state directory, record what the agent read and wrote, so a
+secret it copied into a note may be there too: redact or delete those as well. The total counts
+findings, so a line two patterns match is named twice. The lines come pattern by pattern, not in
+line order.
+
+What is looked for, as POSIX extended regular expressions over bytes (`LC_ALL=C grep -E`):
+a key name (`api_key`, `api-key`, `apikey`, `secret`, `password`, `passwd` or `token`, in lower
+case) followed by `:` or `=` and 20 or more token characters, labelled `key=value`; the prefixes
+of a GitHub token (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and 36 characters), a GitHub
+fine-grained token (`github_pat_`), a GitLab token (`glpat-`), a Slack token (`xoxa-`, `xoxb-`,
+`xoxp-`, `xoxr-`), an Anthropic key (`sk-ant-`), an AWS access key id (`AKIA` and 16 characters)
+and a Google API key (`AIza` and 35 characters); and a
+`-----BEGIN ... PRIVATE KEY-----` line. A prefix inside a longer word (`xghp_...`) is not
+matched, nor is a fixed-length one that runs on past its length into a letter, digit or `_`
+(a Google key followed by `-` is matched, as in Hindsight). The first, the GitHub, Anthropic
+and AWS patterns and the private key line are the list `.github/workflows/ci.yml` has scanned
+the template's own repository with; the GitHub fine-grained, GitLab, Slack and Google prefixes
+come from the Memory Defense list of [Hindsight](https://github.com/hindsightai/hindsight).
+
+Scope is the scan's own: the notes it checks, so not a `templates/` folder, a compaction stub,
+`90-auto-memory/` or `99-archive/`. A note with no frontmatter is read as well. A journal the
+retention pass archives drops out of the scan with it, flagged or not. Known limits:
+
+- the key name is matched in lower case only, so `API_KEY=...` is not flagged, and a secret with
+  no known prefix and no key name before it is not flagged at all;
+- a `-----BEGIN PGP PRIVATE KEY BLOCK-----` line is not matched, as it is not by ci.yml;
+- the example key in AWS's own documentation has the shape of a real one and is flagged, as any
+  documentation quoting a token's shape may be;
+- the Slack pattern's body takes no `_`, so its end is not held to a word boundary, which makes it
+  match slightly more than Hindsight's;
+- an `awk` that stops reading a line at a NUL byte, as the one macOS ships may, does not see a
+  token after a NUL on the same line (unmeasured);
+- an `awk` that decodes UTF-8 whatever the locale, as the second edition of the one true awk does,
+  could read an invalid byte just before a token as part of one character and so miss the token
+  (unmeasured; neither macOS's awk nor the CI runners' is believed to be that edition);
+- a note name that holds a `:` makes `<note>:<line>` ambiguous: the number after the last `:` is
+  the line;
+- ci.yml's copy, which scans every tracked file of a repository that keeps that workflow, has no
+  word boundaries and so is the wider of the two.
+
+When the scan cannot give a clean answer for a note, stderr names the note and why, a
+`vault-check: DEGRADED - the credential scan could not run over N note(s)` line follows the count
+line, none of that note's findings is printed, and the exit code still does not change. That is
+`grep` failing or missing, `cut` failing, or `grep` printing anything but the note's own line
+numbers in rising order, as one told to print context lines, or to drop `-n`, would, with the
+note's text in them; `GREP_OPTIONS` is unset for that reason. A frontmatter value that is wrong
+and holds one of the patterns' opening words, its inline comment included, is printed as
+`(withheld: it looks like a credential)` in its C4–C7 line. Only the printed text changes: a
+valid value, comment and all, still passes. A note that holds none of the patterns' opening words
+is never handed to `grep`, so a
+clean vault costs no extra process, and one that does costs one `grep` unless a pattern matches.
+A clean scan prints nothing about credentials at all, so read the `DEGRADED` line, not silence, as
+the sign that it could not run.
 
 Exit status distinguishes a vault with a problem from a checker that could not run. Those two want
 opposite responses, and while both were `1` a caller reading only the code could not choose.
@@ -492,7 +565,16 @@ a lint that does nothing and a lint that found nothing wrong print the same thin
   junctions on Windows); each
   C6–C9 finding is a violation line before the count line with exit 1 and no `WARNING` line,
   and a clean vault reports none; a pass that writes a note failing only C8 ends `CHECK-FAILED`,
-  and the commit gate refuses such a note.
+  and the commit gate refuses such a note. Since 1.11.0, the `cred-*` controls: a token for each
+  credential pattern, put together while the suite runs, is named at its note and line;
+  lookalikes stay silent; no byte of a token reaches stdout or stderr; the exit code, the count
+  line and the order of the lines after it do not change; a CRLF note, a named note and a note
+  with no frontmatter are scanned, and a template is not; a failing `grep`, one that prints
+  context lines and one that gives a line number past the note's end give `DEGRADED`;
+  `GREP_OPTIONS` changes nothing; a token pasted as a frontmatter value is withheld from its C7
+  line; the commit gate lets the commit through and shows the line; and a dream pass logs the
+  line under `CREDENTIAL:` with no byte of the token in any log, and logs a scan that could not
+  run with the journal it could not read.
 - **Vacuity guard** — the suite fails if the checker reports `across 0 file`.
 - **Lint argument mode** — every named file is linted, a conformant file after `--` stays silent,
   stdin is ignored when arguments are present, and hook JSON with a top-level `file_path` is read.
@@ -2009,7 +2091,12 @@ differs outside ASCII, and names that differ only in Unicode normalization, are 
 A successful pass has the files it changed in the areas it owns committed by
 its runner, and nothing else. For the dream pass those are its journals. For the promotion pass
 they are its new long-tier notes and its promotion report. The runner records their blob ids, runs
-`vault-check.sh` on exactly those files and exits **5** (CHECK-FAILED) when any fails. It then
+`vault-check.sh` on exactly those files and exits **5** (CHECK-FAILED) when any fails. When the
+check passes but names lines that look like a credential (§ 4.1, since 1.11.0), or could not scan
+a file for them, the log gets a `CREDENTIAL:` line with those lines under it, by file and line
+number only, naming each file it could not scan, and the files are committed anyway: the check
+reports them and does not refuse. A check that fails for another reason and also names such a
+line gets the same `CREDENTIAL:` advice under its `CHECK-FAILED` output. It then
 runs `git add -- <files>` and `git commit --only -- <files>` with `core.hooksPath` pointed at an
 empty folder (on Windows handed to git as a drive path, as under Script integrity), each step
 under the watchdog with `RUNNER_GIT_TIMEOUT`, so a signing prompt cannot
@@ -2501,7 +2588,9 @@ Enable it per clone with `git config core.hooksPath .claude/githooks`. It runs `
 against the vault it lives in (it passes its own root explicitly, so an inherited
 `CLAUDE_PROJECT_DIR` cannot redirect it) and exits with the checker's status, so a violation or a
 vacuous scan refuses the commit. It is the one mechanical gate that works under every harness,
-and with none.
+and with none. A line that looks like a credential (§ 4.1, since 1.11.0) does not refuse the
+commit: the checker's output, which the gate shows, names it by note and line, and the commit
+goes through. Read that output before you push.
 
 Two limits: `core.hooksPath` replaces `.git/hooks`, so hooks installed there stop running until
 you copy them into `.claude/githooks/`; and the checker reads the working tree, not the index, so
@@ -2827,6 +2916,7 @@ while a note under `40-llm-wiki/wiki/` is covered by the six-tier rules only.
 | `jq` | reliable hook-input parsing | The lint falls back to a `sed` path parse and warns loudly; the compaction stub degrades to placeholders. **Not bundled with Git for Windows.** |
 | `perl` | the invisible-character scan | Falls back to `grep -P`; if that is absent too, the hook says the scan did not run. Present on macOS, most Linux distributions, and Git for Windows. |
 | `grep -P` | fallback for the same scan | A GNU extension — **absent on macOS BSD grep**, which is why `perl` is preferred rather than the other way round. |
+| `grep -E` | `vault-check.sh`'s credential lines (since 1.11.0) | A note that needed scanning is counted on a `DEGRADED - the credential scan` line instead, and nothing is said about credentials in it. Any POSIX `grep` has `-E`, so in practice only a broken install misses it. |
 | `cmp` | a claude-mode dream or promotion pass, which reads its memory override file back with it | The pass refuses to start (exit 1, "or cmp could not compare it"). Part of diffutils on Linux; present on macOS and in Git for Windows. |
 | `iconv` | a claude-mode pass whose vault or settings-file path holds a byte outside printable ASCII, which it checks comes back unchanged from UTF-8 to UTF-16LE and back | That pass refuses to start (exit 1, "or iconv could not check it"). A path in printable ASCII never needs it. Present on macOS and in Git for Windows. |
 | `node` 18 or later | the control suite's Pi and omp extension checks | The suite skips those checks with a reason, as `pi-extension-behaviour`, `pi-extension-dirlink`, `pi-extension-symlink` and `omp-extension-behaviour`, and nothing else changes. The check that the omp extension shares the Pi extension's code runs without `node`. |
@@ -2842,7 +2932,7 @@ while a note under `40-llm-wiki/wiki/` is covered by the six-tier rules only.
 | `.claude/hooks/postcompact-wrap-up.sh` | always `0` | `20-projects/_logs/compaction-<session_id>.md`; events to `.claude/logs/hook-events.log` |
 | `.claude/hooks/instructions-loaded-log.sh` (opt-in, not registered) | always `0` | `.claude/logs/instructions-loaded.log` |
 | `.claude/hooks/read-guard.sh` | `2` blocked (`.env`, `.env.*`, `secrets/`) · `0` allowed, or no path to check | `.claude/logs/read-guard.log` (`BLOCKED:`, `DEGRADED:`); the reason also to stderr |
-| `.claude/scripts/vault-check.sh` | `0` at least one note scanned and none violates an invariant · `1` a note violates an invariant, including a malformed date · `2` the checker could not run, meaning zero notes scanned (`VACUOUS`), no content-tier folder under the root, a named note, or one the full scan lists, that is not a readable file, or a link in a tier the scan refused · `64` the command line was wrong · `78` a scheduled pass set the tripwire ([what to do](setup.md#a-tripwire-is-set)) | stdout, with each violation line (C1–C9) before the count line and the `link(s) refused`, `note(s) could not be read` and unread-folder lines after it, plus the `VACUOUS`, unreadable-note and refused-link lines on stderr — never writes to a note |
+| `.claude/scripts/vault-check.sh` | `0` at least one note scanned and none violates an invariant · `1` a note violates an invariant, including a malformed date · `2` the checker could not run, meaning zero notes scanned (`VACUOUS`), no content-tier folder under the root, a named note, or one the full scan lists, that is not a readable file, or a link in a tier the scan refused · `64` the command line was wrong · `78` a scheduled pass set the tripwire ([what to do](setup.md#a-tripwire-is-set)) | stdout, with each violation line (C1–C9) before the count line and the `link(s) refused`, `note(s) could not be read`, unread-folder and credential lines (`possible credential`, which never change the exit code, and `DEGRADED - the credential scan`) after it, plus the `VACUOUS`, unreadable-note, refused-link and could-not-scan lines on stderr — never writes to a note, and never prints a flagged line's text |
 | `.claude/scripts/run-tests.sh` | `0` all controls passed · `1` at least one failed · `64` `RUN_TESTS_ONLY` names no section, or is combined with `RUN_TESTS_REQUIRED` · `130` SIGINT · `143` SIGTERM | stdout only; fixtures in a temp dir, removed on exit |
 | `.claude/scripts/dream-pass.sh` / `.cmd` | `0` OK · `1` NO-ARTIFACT · `2` VIOLATION · `3` REFUSED · `4` COMMIT-FAILED · `5` CHECK-FAILED · `64` unknown `VAULT_AGENT` · `70` TRIPWIRE-ERROR · `75` LOCKED · `78` TRIPWIRE or UNVERIFIED ([what to do](setup.md#a-tripwire-is-set)) · `79` AGENT-STATUS, the agent or wrapper itself left with one of these codes other than 0 or 1 · `124` TIMEOUT · `125` STALLED  · `126` the `#!` interpreter of `claude` or the wrapper is missing or not executable · `127` `claude`, wrapper or Git Bash not found, or its `#!` line names what is not there · `129` `130` `143` stopped by HUP, INT or TERM, with the agent's tree stopped and, before containment, the tripwire set · otherwise the agent's code, passed through as it is, including 1, which most failing wrappers and `claude -p` leave with, so a 1 is told from the runner's own only by the log's `exited with code` line | `.claude/logs/dream-agent.log` · agent output in `dream-agent.run.log` · `dream-pass.git-state.txt` · `dream-pass.prompt.md` in command mode · `pass-settings.json` in the runner's own folder for the pass in claude mode, the memory override and hook switch passed with `--settings`, written by each claude-mode pass whose folder and path checks pass and removed with that folder when the pass ends, unless the folder is kept · `runner-tripwire` after a contained violation, a `KILL_FAILED` stop, or a change to the runner's own folder for the pass while it ran, when that folder and `inflight-backup.tar` in the state directory are kept for review · `dream-pass.interrupted.run` in the state directory after a signal, a `KILL_FAILED` stop or a change to the runner's own folder, or when the run log could not be written, or `dream-pass.interrupted.run.<six characters>` beside it when something was in the way · `dream-pass.uncontained.log` in the state directory in place of the log, when the log or a folder above it is a link or not what it should be, after a signal before containment, at 78, or on a run that finds the tripwire or the passes' in-flight marker (`runner-inflight`), before it takes the run lock or once it holds it |
 | `.claude/scripts/promotion-pass.sh` / `.cmd` | `0` OK · `1` NO-ARTIFACT · `2` VIOLATION · `3` REFUSED · `4` COMMIT-FAILED · `5` CHECK-FAILED · `64` unknown `VAULT_AGENT` · `70` TRIPWIRE-ERROR · `75` LOCKED · `78` TRIPWIRE or UNVERIFIED ([what to do](setup.md#a-tripwire-is-set)) · `79` AGENT-STATUS, the agent or wrapper itself left with one of these codes other than 0 or 1 · `124` TIMEOUT · `125` STALLED  · `126` the `#!` interpreter of `claude` or the wrapper is missing or not executable · `127` `claude`, wrapper or Git Bash not found, or its `#!` line names what is not there · `129` `130` `143` stopped by HUP, INT or TERM, with the agent's tree stopped and, before containment, the tripwire set · otherwise the agent's code, passed through as it is, including 1, which most failing wrappers and `claude -p` leave with, so a 1 is told from the runner's own only by the log's `exited with code` line | `.claude/logs/promotion-agent.log` · agent output added to `promotion-agent.run.log` · `promotion-pass.git-state.txt` · `promotion-pass.prompt.md` in command mode · `pass-settings.json` in the runner's own folder for the pass in claude mode, the memory override and hook switch passed with `--settings`, written by each claude-mode pass whose folder and path checks pass and removed with that folder when the pass ends, unless the folder is kept · `runner-tripwire` after a contained violation, a `KILL_FAILED` stop, or a change to the runner's own folder for the pass while it ran, when that folder and `inflight-backup.tar` in the state directory are kept for review · `promotion-pass.interrupted.run` in the state directory after a signal, a `KILL_FAILED` stop or a change to the runner's own folder, or when the run log could not be written, or `promotion-pass.interrupted.run.<six characters>` beside it when something was in the way · `promotion-pass.uncontained.log` in the state directory in place of the log, when the log or a folder above it is a link or not what it should be, after a signal before containment, at 78, or on a run that finds the tripwire or the passes' in-flight marker (`runner-inflight`), before it takes the run lock or once it holds it |
@@ -2857,7 +2947,8 @@ every hook recreates what it needs.
 
 **Reading these honestly.** A hook exiting 0 says the hook ran to completion, not that the file
 was clean, so read the log line. `vault-check.sh` exiting 0 says no violation was found among the
-files it *checked*, so read the file count on the last line. A green `run-tests.sh` says the
+files it *checked*, so read the file count on the count line. It says nothing about credentials
+either way: read the `possible credential` and `DEGRADED` lines after the count line for that. A green `run-tests.sh` says the
 instruments detect known-bad fixtures, not that your vault is conformant. Every exit code in this
 table is evidence about the instrument; only the log line, the printed count, or the artifact on
 disk is evidence about the vault.
