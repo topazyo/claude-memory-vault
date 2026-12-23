@@ -69,8 +69,9 @@ are new to it, and `vault-check.sh` shows when the scheduled passes last left so
   it.
 - **Take `dream-pass.sh`, `lib/runner-common.sh` and `.claude/agents/dream-agent.md` together.** The
   library builds the list, the runner writes it, and the agent file says to read it.
-- **Expect a dream pass to cost more on a busy day.** In one measured run, a pass that opened 30
-  notes cost USD 0.71, against 0.43 to 0.52 for passes before this change.
+- **Expect a dream pass to cost more when many notes changed.** Before this change, two
+  passes that opened five or fewer files cost USD 0.52 and 0.43, and a later one, on a newer model,
+  opened 41 for 1.15. One with an early version of the list opened 30 notes for 0.71.
 - **If a script of yours reads the last lines of `vault-check.sh` by position,** there is one more
   line between the retention line and the template version line.
 

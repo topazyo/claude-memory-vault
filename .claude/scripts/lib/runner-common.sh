@@ -2716,7 +2716,7 @@ dream_note_list() {
     # A heading below its own level groups the paths and does not end it.
     /^#+[ \t]/ {
       match($0, /^#+/)
-      if ($0 ~ /^#+ Left unread[ \t]*$/) { on = found = 1; n = 0; top = RLENGTH } else if (RLENGTH <= top) on = 0
+      if ($0 ~ /^#+ Left unread[ \t]*$/ && (!on || RLENGTH <= top)) { on = found = 1; n = 0; top = RLENGTH } else if (RLENGTH <= top) on = 0
       next
     }
     on { gsub(/`/, ""); sub(/^[ \t]*[-*][ \t]+/, ""); sub(/[ \t]+$/, ""); if ($0 != "" && tolower($0) != "none") l[++n] = $0 }
@@ -2733,9 +2733,9 @@ dream_note_list() {
     | LC_ALL=C awk '
       { t = substr($0, 1, 1); p = substr($0, 3); top = p ~ /^(01-inbox|10-daily|20-projects\/_logs|90-auto-memory)\// && tolower(p) ~ /\.md$/ }
       p == "" || seen[$0]++ { next }
-      t == "l" && (!top || ("/" p) ~ /\/[. ]+\// || p ~ /\\/ || p ~ /[\001-\037\177]/) { print "g " t; next }
+      t == "l" && (!top || ("/" p) ~ /\/[. ]*\// || p ~ /\\/ || p ~ /[\001-\037\177]/) { print "g " t; next }
       t != "l" && p ~ /\/$/ { print "r " p; next }
-      p ~ /^"/ || p ~ /\302[\200-\237]/ || p ~ /\330\234/ || p ~ /\342\200[\216\217\250-\256]/ || p ~ /\342\201[\246-\251]/ { if (tolower(p) ~ /\.md"?$/ && !odd[p]++) print "x " t; next }
+      p ~ /^"/ || p ~ /\302[\200-\237]/ || p ~ /\330\234/ || p ~ /\342\200[\216\217\250-\256]/ || p ~ /\342\201[\246-\251]/ { if (tolower(p) ~ /\.md"?$/ && !odd[p]++) print "x " p; next }
       !top || p ~ /\/templates\// || p ~ /^20-projects\/_logs\/compaction-/ || p ~ /^20-projects\/_logs\/dream-[0-9][0-9][0-9][0-9]-/ { next }
       { print t " " p }' > "$work/dream-notes.all"
   # Now only notes that are here go on. o is an uncommitted one from before the
@@ -2743,7 +2743,8 @@ dream_note_list() {
   while IFS= read -r line; do
     p="${line#??}"
     case "$line" in
-      'x '*) odd=$((odd + 1)); continue ;;
+      'x "'*) odd=$((odd + 1)); continue ;;
+      'x '*) [ ! -f "$root/$p" ] || odd=$((odd + 1)); continue ;;
       'g '*) gone=$((gone + 1)); continue ;;
       'r '*) nested=$((nested + 1)); continue ;;
     esac

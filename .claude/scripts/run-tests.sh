@@ -14776,23 +14776,33 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_git commit --no-verify -m base -m 'see Vault-Pass: dream' -m 'Vault-Pass: dreamer'
   dlb_want first "$(dlb_run)" "$dlb_none"
   # The journal of the last pass hands on one note that is here, and names a
-  # note that is gone, two outside the four folders by a detour, the second one
-  # only where a backslash is a separator, one directly, and a file that is no
-  # note. All but the first are there, so only the check of the path keeps them
-  # off the list. Only the journal's last section counts, and a heading below
-  # its level does not end it.
+  # note that is gone, three outside the four folders by a detour, two of them
+  # only where a backslash is a separator or a trailing space is dropped, one
+  # directly, a file that is no note, and the first note in another spelling.
+  # Only the journal's last section counts, and a heading below its level does
+  # not end it, whatever it says.
   { printf '# Left unread\n\n%s/stale.md\n\n# Other\n\ntext\n\n# Left unread\n\n' "$dlb_p"
-    printf -- '## Auto memory\n\n- `%s/carried.md`\n\n## Others\n\n' "$dlb_p"
+    printf -- '## Auto memory\n\n- `%s/carried.md`\n\n## Left unread\n\n' "$dlb_p"
     printf '%s\n' '90-auto-memory/p\..\..\31-standards\s.md'
-    printf '%s\n' "$dlb_p/removed.md" "$dlb_p/../../31-standards/s.md" 31-standards/s.md "$dlb_p/x.json"; } > "$DLB/v/20-projects/_logs/dream-2026-01-05.md"
+    printf '%s\n' "$dlb_p/removed.md" "$dlb_p//carried.md" "$dlb_p/.. /.. /31-standards/s.md" "$dlb_p/../../31-standards/s.md" 31-standards/s.md "$dlb_p/x.json"; } > "$DLB/v/20-projects/_logs/dream-2026-01-05.md"
   dlb_note "$dlb_p/carried.md"
   dlb_note "$dlb_p/stale.md"
   dlb_note "$dlb_p/x.json"
   dlb_note 31-standards/s.md
+  # Windows can make neither a folder named by dots and a space nor a file with
+  # a quote in its name, which git prints in quotes.
+  dlb_names="\\342\\200\\250 \\342\\200\\217 \\330\\234"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+      dlb_names="$dlb_names \\042"
+      mkdir -p "$DLB/v/$dlb_p/.. /.. /31-standards"
+      dlb_note "$dlb_p/.. /.. /31-standards/s.md" ;;
+  esac
   dlb_git add -A
   dlb_git commit --no-verify -m p -m 'Vault-Pass: dream'
   dlb_carry="$dlb_head$dlb_p/carried.md|"
-  dlb_gone='[5 line(s) under "Left unread" in the last journal dropped, because no such note is here]|'
+  dlb_gone='[7 line(s) under "Left unread" in the last journal dropped, because no such note is here]|'
   dlb_want carried "$(dlb_run)" "$dlb_carry$dlb_gone"
   # A log whose name only starts like a journal is a note. Clips nobody commits
   # come last, and are not listed again once a pass has had them.
@@ -14811,8 +14821,8 @@ if [ "$RV_GIT" -eq 1 ]; then
   fi
   rm -f "$DLB/v/$dlb_p/link.md"
   # A name with a line separator in it could pass for a line of its own, and one
-  # with a right-to-left mark can read in another order.
-  for dlb_odd in '\342\200\250' '\342\200\217'; do
+  # with a right-to-left mark or an Arabic letter mark can read in another order.
+  for dlb_odd in $dlb_names; do
     dlb_odd="$dlb_p/x$(printf "$dlb_odd")y.md"
     if dlb_note "$dlb_odd" 2>/dev/null; then
       dlb_want odd-name "$(dlb_run)" "$dlb_all[1 note(s) not listed, because of characters in their names]|$dlb_gone"
@@ -14896,6 +14906,15 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_r add -A
   dlb_r commit --no-verify -m p -m 'Vault-Pass: dream'
   dlb_want nothing-new "$(dlb_run r)" "${dlb_head}(none)|[1 line(s) under \"Left unread\" in the last journal dropped, because no such note is here]|"
+  # Such a name on a note that came and went is no note left out.
+  dlb_odd="10-daily/x$(printf '\342\200\217')y.md"
+  if { printf 'x\n' > "$DLB/r/$dlb_odd"; } 2>/dev/null; then
+    dlb_r add -A
+    dlb_r commit --no-verify -m in
+    dlb_r rm -q -- "$dlb_odd"
+    dlb_r commit --no-verify -m out
+    dlb_want odd-name-gone "$(git -C "$DLB/r" rev-list --count HEAD~2..HEAD) $(dlb_run r)" "2 ${dlb_head}(none)|[1 line(s) under \"Left unread\" in the last journal dropped, because no such note is here]|"
+  fi
   printf '1111111111111111111111111111111111111111\n' > "$DLB/v/.git/$(git -C "$DLB/v" symbolic-ref HEAD)"
   dlb_want git-fails "$(dlb_run)" '## The notes changed since the last dream pass could not be listed, because git failed. This is not an empty list.|'
   ran dream-changed-list-cases
