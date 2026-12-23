@@ -53,10 +53,10 @@ are new to it, and `vault-check.sh` shows when the scheduled passes last left so
 
 - **A scheduled-pass line in `vault-check.sh`.** A full scan now prints the last commit the dream
   pass and the promotion pass each made, with its date and age, or `none in this history`. An old
-  dream date means the pass is not running, is failing, or writes journals that git ignores or that
-  another machine has not pushed. A promotion pass that promotes nothing commits nothing, so an old
-  promotion date can also mean that. The line changes no count and no exit code, and is left out
-  when the retention line above it says git cannot answer.
+  dream date means the pass is not running, is failing, or writes journals that git ignores, that a
+  sync plugin commits first or that another machine has not pushed. A promotion pass that promotes
+  nothing commits nothing, so an old promotion date can also mean that. The line changes no count
+  and no exit code, and is left out when the retention line above it says git cannot answer.
 
 ### Adopting this
 

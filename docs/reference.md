@@ -537,9 +537,9 @@ The scheduled-pass line comes next, under the same rules, and is left out when t
 says git cannot answer. For the dream and the promotion pass it gives the short hash, date and age
 of the newest commit with that pass's `Vault-Pass:` trailer, `none in this history`, or `unknown`
 when git cannot read it. An old dream date means the pass is not running, is failing, or writes
-journals that git ignores or that another machine has not pushed. A promotion pass that promotes
-nothing commits nothing, so an old promotion date can also mean that. The line gives dates and no
-verdict, because a vault that never scheduled the passes is not broken.
+journals that git ignores, that a sync plugin commits first or that another machine has not pushed.
+A promotion pass that promotes nothing commits nothing, so an old promotion date can also mean that.
+The line gives dates and no verdict, because a vault that never scheduled the passes is not broken.
 
 ### 4.2 `run-tests.sh` — control suite
 
@@ -2204,23 +2204,24 @@ That list covers the `.md` files of `01-inbox`, `10-daily`, `20-projects/_logs` 
 notes that are still there. First come the notes the last pass named under `# Left unread` in the
 journal it committed, then those committed since, newest commit first, then uncommitted ones whose
 file changed since that pass. It stops at 200. A line in square brackets says what is not on it:
-notes past the 200, which no later pass will list unless they change (at most 150 of the 200 come
-from the journal), uncommitted notes dated before the last pass, names holding characters that could
-break a line, notes git ignores, folders with a git repository of their own, and lines of `# Left
-unread` that name no note in those folders. Two more lines say when the last journal has no such
-section, and when its commit was rewritten, by a rebase for example, which hides notes pulled in
-below it. A sync tool that keeps file dates can bring in an uncommitted note dated before the last
-pass: it is counted, not named, until it is committed. When there is no earlier dream commit, when
-git fails, or when the vault is not its own repository, the heading says so instead of showing an
-empty list. `promotion-pass.sh` writes `.claude/logs/promotion-pass.git-state.txt` in up to five
-sections. They are `git log --oneline -10`, the long-tier changes committed between the last commit
-with a `Vault-Pass: promotion` trailer and HEAD (a `--stat` summary and the first 400 lines of the
-diff), the long-tier changes nobody has committed yet (their `git status --short` lines and the
-first 400 lines of their diff; after either diff, a `[cut: N more line(s) not shown]` line when it
-was longer), the notes an earlier promotion pass left uncommitted that this run adopted, when there
-are any, and `git status --short` for the whole vault. A note someone committed therefore never
-looks like work in progress. The runner removes the file first and refuses to start with exit 1 when
-it cannot write a new one, so the agent never reads an earlier run's history.
+notes past the 200, which no later pass will list unless they change (at most 150 of the 200 are
+there only because the journal names them), uncommitted notes dated before the last pass, names
+holding characters that could break a line, notes git ignores, folders with a git repository of
+their own, and lines of `# Left unread` that name no note in those folders. Two more lines say when
+the last journal has no such section, and when its commit was rewritten, by a rebase for example,
+which hides notes pulled in below it. A sync tool that keeps file dates can bring in an uncommitted
+note dated before the last pass: it is counted, not named, until it is committed. When there is no
+earlier dream commit, when git fails, or when the vault is not its own repository, the heading says
+so instead of showing an empty list. `promotion-pass.sh` writes
+`.claude/logs/promotion-pass.git-state.txt` in up to five sections. They are `git log --oneline
+-10`, the long-tier changes committed between the last commit with a `Vault-Pass: promotion` trailer
+and HEAD (a `--stat` summary and the first 400 lines of the diff), the long-tier changes nobody has
+committed yet (their `git status --short` lines and the first 400 lines of their diff; after either
+diff, a `[cut: N more line(s) not shown]` line when it was longer), the notes an earlier promotion
+pass left uncommitted that this run adopted, when there are any, and `git status --short` for the
+whole vault. A note someone committed therefore never looks like work in progress. The runner
+removes the file first and refuses to start with exit 1 when it cannot write a new one, so the agent
+never reads an earlier run's history.
 
 Both runners resolve the vault from their own location **only**. They ignore
 `CLAUDE_PROJECT_DIR` and any other inherited root variable, so a stale value in a scheduler or a

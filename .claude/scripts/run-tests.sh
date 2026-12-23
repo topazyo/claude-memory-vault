@@ -14529,10 +14529,11 @@ if command -v git >/dev/null 2>&1; then
     expect_rc "dream-pass: a vault that is a folder inside a larger repository -> OK" 0 \
       "$(RUNNER_NO_SETTLE=1 RUNNER_VAULT="$OUTER/vault" runner dream-pass.sh journal)"
     if [ "$(git -C "$OUTER" rev-parse HEAD)" = "$outer_head" ] && [ -z "$(git -C "$OUTER" diff --cached --name-only)" ] \
-       && grep -q 'folder inside the larger repository' "$OUTER/vault/.claude/logs/dream-agent.log" 2>/dev/null; then
-      ok "a vault inside a larger repository commits nothing there, and the log says why"
+       && grep -q 'folder inside the larger repository' "$OUTER/vault/.claude/logs/dream-agent.log" 2>/dev/null \
+       && grep -q '^## The notes changed since the last dream pass are not listed: .*folder inside the larger repository' "$OUTER/vault/.claude/logs/dream-pass.git-state.txt" 2>/dev/null; then
+      ok "a vault inside a larger repository commits nothing there, and the log and the state file say why"
     else
-      bad "a vault inside a larger repository was committed into it, or the log did not say why"
+      bad "a vault inside a larger repository was committed into it, or the log or the state file did not say why"
     fi
   else
     skip vault-inside-a-larger-repository 'vault inside a larger repository: the outer repository could not be committed'
@@ -14717,9 +14718,12 @@ if [ "$RV_GIT" -eq 1 ]; then
   DREAM_STATE="$RV/.claude/logs/dream-pass.git-state.txt"
   dl_dir=90-auto-memory/dl
   new_case_state dream-changed-list
+  mkdir -p "$RV/$dl_dir/templates"
+  printf 'x\n' > "$RV/$dl_dir/known.md"
+  git -C "$RV" add -- "$dl_dir/known.md"
+  git -C "$RV" commit -q --no-verify -m 'dl 0' -- "$dl_dir/known.md"
   expect_rc "dream-pass: a pass that commits its journal -> OK" 0 "$(runner dream-pass.sh journal)"
   dl_base="$(git -C "$RV" log -1 --format=%H --grep='^Vault-Pass: dream$' 2>/dev/null)"
-  mkdir -p "$RV/$dl_dir/templates"
   dl_commit() { git -C "$RV" add -A -- "$dl_dir" 20-projects/_logs && git -C "$RV" commit -q --no-verify -m "$1"; }
   printf 'x\n' > "$RV/$dl_dir/gone.md"
   dl_commit 'dl 1'
@@ -14732,10 +14736,13 @@ if [ "$RV_GIT" -eq 1 ]; then
   printf 'x\n' > "$RV/$dl_dir/newer.md"
   dl_commit 'dl 3'
   printf 'y\n' >> "$RV/$dl_dir/edited.md"
+  printf 'y\n' >> "$RV/$dl_dir/known.md"
   printf 'x\n' > "$RV/$dl_dir/new ß.md"
   expect_rc "dream-pass: a pass after notes changed -> OK" 0 "$(RUNNER_NO_SETTLE=1 runner dream-pass.sh journal)"
   dl_got="$(awk '/^## Notes added or changed since the last dream pass/{f=1;next} /^## /{f=0} f' "$DREAM_STATE" 2>/dev/null)"
-  dl_want="$(printf '%s\n' "$dl_dir/newer.md" "$dl_dir/edited.md" "$dl_dir/older.md" "$dl_dir/new ß.md")"
+  # The stub's journal has no "Left unread" section, and the list says so.
+  dl_want="$(printf '%s\n' "$dl_dir/newer.md" "$dl_dir/edited.md" "$dl_dir/older.md" "$dl_dir/known.md" "$dl_dir/new ß.md" \
+    '[the last journal has no "Left unread" section, so notes that pass did not open are not listed]')"
   ran dream-changed-list
   if [ -n "$dl_base" ] && grep -qF "since the last dream pass ($dl_base), first 200" "$DREAM_STATE" 2>/dev/null \
      && [ "$dl_got" = "$dl_want" ]; then
@@ -14753,8 +14760,8 @@ if [ "$RV_GIT" -eq 1 ]; then
   mkdir -p "$DLB/h" "$DLB/w" "$DLB/v/90-auto-memory/p" "$DLB/v/01-inbox" "$DLB/v/20-projects/_logs" "$DLB/v/31-standards"
   dlb_git() { git -C "$DLB/v" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
   dlb_note() { printf 'x\n' > "$DLB/v/$1"; }
-  dlb_run() { # -> the list, one line, with the hash taken out
-    bash -c '. "$1/.claude/scripts/lib/runner-common.sh" && dream_note_list "$2/v" "$2/h" "$2/w" 600' _ "$ROOT" "$DLB" 2>/dev/null \
+  dlb_run() { # [repository] -> the list, one line, with the hash taken out
+    bash -c '. "$1/.claude/scripts/lib/runner-common.sh" && dream_note_list "$2/$3" "$2/h" "$2/w" 600' _ "$ROOT" "$DLB" "${1:-v}" 2>/dev/null \
       | LC_ALL=C sed -E 's/\([0-9a-f]{40}\)/(SHA)/' | tr '\n' '|'
   }
   dlb_bad=''
@@ -14769,11 +14776,14 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_git commit --no-verify -m base -m 'see Vault-Pass: dream' -m 'Vault-Pass: dreamer'
   dlb_want first "$(dlb_run)" "$dlb_none"
   # The journal of the last pass hands on one note that is here, and names a
-  # note that is gone, one outside the four folders by a detour and directly,
-  # and a file that is no note. The last three are there, so only the check of
-  # the path keeps them off the list. Only the journal's last section counts.
+  # note that is gone, two outside the four folders by a detour, the second one
+  # only where a backslash is a separator, one directly, and a file that is no
+  # note. All but the first are there, so only the check of the path keeps them
+  # off the list. Only the journal's last section counts, and a heading below
+  # its level does not end it.
   { printf '# Left unread\n\n%s/stale.md\n\n# Other\n\ntext\n\n# Left unread\n\n' "$dlb_p"
-    printf -- '- `%s/carried.md`\n' "$dlb_p"
+    printf -- '## Auto memory\n\n- `%s/carried.md`\n\n## Others\n\n' "$dlb_p"
+    printf '%s\n' '90-auto-memory/p\..\..\31-standards\s.md'
     printf '%s\n' "$dlb_p/removed.md" "$dlb_p/../../31-standards/s.md" 31-standards/s.md "$dlb_p/x.json"; } > "$DLB/v/20-projects/_logs/dream-2026-01-05.md"
   dlb_note "$dlb_p/carried.md"
   dlb_note "$dlb_p/stale.md"
@@ -14782,7 +14792,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_git add -A
   dlb_git commit --no-verify -m p -m 'Vault-Pass: dream'
   dlb_carry="$dlb_head$dlb_p/carried.md|"
-  dlb_gone='[4 line(s) under "Left unread" in the last journal dropped, because no such note is here]|'
+  dlb_gone='[5 line(s) under "Left unread" in the last journal dropped, because no such note is here]|'
   dlb_want carried "$(dlb_run)" "$dlb_carry$dlb_gone"
   # A log whose name only starts like a journal is a note. Clips nobody commits
   # come last, and are not listed again once a pass has had them.
@@ -14795,12 +14805,20 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_old='[1 uncommitted note(s) not listed, because their files are dated before the last pass]|'
   dlb_all="${dlb_carry}20-projects/_logs/dream-api-kickoff.md|01-inbox/clip-new.md|$dlb_old"
   dlb_want order "$(dlb_run)" "$dlb_all$dlb_gone"
-  # A name with a line separator in it could pass for a line of its own.
-  dlb_odd="$dlb_p/x$(printf '\342\200\250')y.md"
-  if dlb_note "$dlb_odd" 2>/dev/null; then
-    dlb_want odd-name "$(dlb_run)" "$dlb_all[1 note(s) not listed, because of characters in their names]|$dlb_gone"
-    rm -f "$DLB/v/$dlb_odd"
+  # A link is no note, whatever it points at.
+  if ln -s "$DLB/v/31-standards/s.md" "$DLB/v/$dlb_p/link.md" 2>/dev/null && [ -L "$DLB/v/$dlb_p/link.md" ]; then
+    dlb_want link "$(dlb_run)" "$dlb_all$dlb_gone"
   fi
+  rm -f "$DLB/v/$dlb_p/link.md"
+  # A name with a line separator in it could pass for a line of its own, and one
+  # with a right-to-left mark can read in another order.
+  for dlb_odd in '\342\200\250' '\342\200\217'; do
+    dlb_odd="$dlb_p/x$(printf "$dlb_odd")y.md"
+    if dlb_note "$dlb_odd" 2>/dev/null; then
+      dlb_want odd-name "$(dlb_run)" "$dlb_all[1 note(s) not listed, because of characters in their names]|$dlb_gone"
+      rm -f "$DLB/v/$dlb_odd"
+    fi
+  done
   # Ignored by a flat pattern, by a folder, and out of sight in a repository of
   # its own.
   printf '01-inbox/*.md\n90-auto-memory/private/\n' > "$DLB/v/.gitignore"
@@ -14808,7 +14826,12 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_note 90-auto-memory/private/n.md
   git init -q "$DLB/v/90-auto-memory/own" >/dev/null 2>&1
   dlb_note 90-auto-memory/own/n.md
-  dlb_want ignored "$(dlb_run)" "${dlb_carry}20-projects/_logs/dream-api-kickoff.md|$dlb_gone[3 note(s) not listed, because git ignores them]|[1 folder(s) not looked into, because each is a git repository of its own]|"
+  git -C "$DLB/v/90-auto-memory/own" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m o >/dev/null 2>&1
+  dlb_own="${dlb_carry}20-projects/_logs/dream-api-kickoff.md|[3 note(s) not listed, because git ignores them]|$dlb_gone[1 folder(s) not looked into, because each is a git repository of its own]|"
+  dlb_want ignored "$(dlb_run)" "$dlb_own"
+  dlb_git add -- 90-auto-memory/own
+  dlb_want recorded-repository "$(dlb_run)" "$dlb_own"
+  dlb_git rm -q -f --cached -- 90-auto-memory/own
   rm -rf "$DLB/v/.gitignore" "$DLB/v/01-inbox/clip-old.md" "$DLB/v/90-auto-memory/private" "$DLB/v/90-auto-memory/own"
   dl_i=0
   while [ "$dl_i" -lt 201 ]; do printf 'x\n' > "$DLB/v/$dlb_p/b$dl_i.md"; dl_i=$((dl_i + 1)); done
@@ -14826,10 +14849,11 @@ if [ "$RV_GIT" -eq 1 ]; then
   dlb_git add -A
   GIT_AUTHOR_DATE='2026-01-08T01:00:00Z' GIT_COMMITTER_DATE='2026-01-09T01:00:00Z' dlb_git commit --no-verify -m p -m 'Vault-Pass: dream'
   dlb_note 01-inbox/between.md
-  touch -t 202601081200 "$DLB/v/01-inbox/between.md"
+  TZ=UTC0 touch -t 202601081200 "$DLB/v/01-inbox/between.md"
   dlb_want no-section-rewritten "$(dlb_run)" "${dlb_head}01-inbox/between.md|[the last journal has no \"Left unread\" section, so notes that pass did not open are not listed]|[the commit of the last pass was rewritten since, so notes that came in below it are not listed]|"
   rm -f "$DLB/v/01-inbox/between.md"
-  # However many notes the journal names, new ones keep their place.
+  # However many notes the journal names, new ones keep their place, and so does
+  # one it names past its share that was changed since, committed or not.
   dl_i=0
   printf '# Left unread\n\n' > "$DLB/v/20-projects/_logs/dream-2026-01-10.md"
   while [ "$dl_i" -lt 152 ]; do
@@ -14839,9 +14863,39 @@ if [ "$RV_GIT" -eq 1 ]; then
   done
   dlb_git add -A
   dlb_git commit --no-verify -m p -m 'Vault-Pass: dream'
+  printf 'y\n' >> "$DLB/v/$dlb_p/c151.md"
+  dlb_git commit --no-verify -a -m n
   dlb_note 01-inbox/late.md
   dlb_cut="$(dlb_run | tr '|' '\n')"
-  dlb_want room "$(printf '%s\n' "$dlb_cut" | awk '/\.md$/{n++; l=$0} END{print n+0, l}') $(printf '%s\n' "$dlb_cut" | grep '^\[cut')" '151 01-inbox/late.md [cut: 2 more note(s) not shown, and no later pass will list them unless they change]'
+  dlb_want room "$(printf '%s\n' "$dlb_cut" | awk '/\.md$/{n++; l=$0} END{print n+0, l}') $(printf '%s\n' "$dlb_cut" | grep '^\[cut')" '152 01-inbox/late.md [cut: 1 more note(s) not shown, and no later pass will list them unless they change]'
+  # A pass whose commit is the first of its repository, then a note that first
+  # came in with a merge commit.
+  mkdir -p "$DLB/r/20-projects/_logs" "$DLB/r/10-daily"
+  dlb_r() { git -C "$DLB/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+  dlb_r init
+  printf 'x\n' > "$DLB/r/10-daily/one.md"
+  printf '# Left unread\n\n10-daily/one.md\n' > "$DLB/r/20-projects/_logs/dream-2026-01-05.md"
+  dlb_r add -A
+  dlb_r commit --no-verify -m p -m 'Vault-Pass: dream'
+  dlb_want root-commit "$(dlb_run r)" "${dlb_head}10-daily/one.md|"
+  dlb_r branch side
+  dlb_r commit --no-verify --allow-empty -m main
+  dlb_r checkout side
+  dlb_r commit --no-verify --allow-empty -m side
+  dlb_r checkout -
+  dlb_r merge --no-ff --no-commit side
+  printf 'x\n' > "$DLB/r/10-daily/two.MD"
+  dlb_r add -A
+  dlb_r commit --no-verify -m merge
+  dlb_want merge "$(git -C "$DLB/r" rev-list --count --merges HEAD) $(dlb_run r)" "1 ${dlb_head}10-daily/one.md|10-daily/two.MD|"
+  # Nothing new, and a journal that names a note with an escape character in it,
+  # where such a file can be made, and another one after the section has ended.
+  dlb_esc="10-daily/e$(printf '\033')c.md"
+  { printf 'x\n' > "$DLB/r/$dlb_esc"; } 2>/dev/null
+  printf '# Left unread\n\n%s\n\n# Notes\n\n10-daily/one.md\n' "$dlb_esc" > "$DLB/r/20-projects/_logs/dream-2026-01-06.md"
+  dlb_r add -A
+  dlb_r commit --no-verify -m p -m 'Vault-Pass: dream'
+  dlb_want nothing-new "$(dlb_run r)" "${dlb_head}(none)|[1 line(s) under \"Left unread\" in the last journal dropped, because no such note is here]|"
   printf '1111111111111111111111111111111111111111\n' > "$DLB/v/.git/$(git -C "$DLB/v" symbolic-ref HEAD)"
   dlb_want git-fails "$(dlb_run)" '## The notes changed since the last dream pass could not be listed, because git failed. This is not an empty list.|'
   ran dream-changed-list-cases

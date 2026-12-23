@@ -2671,7 +2671,7 @@ git_ignores() {
 # nothing changed.
 dream_note_list() {
   local root="$1" hooks="$2" work="$3" slack="$4"
-  local last when made stamp journal line p n=0 carried=0 cut=0 old=0 odd=0 gone=0 ignored=0 nested=0 section=1
+  local last when made stamp journal line p odd=0 gone=0 nested=0 section=1
   local failed='## The notes changed since the last dream pass could not be listed, because git failed. This is not an empty list.'
   local -a dirs
   dirs=(01-inbox 10-daily 20-projects/_logs 90-auto-memory)
@@ -2693,7 +2693,9 @@ dream_note_list() {
   # With no reference file every uncommitted note counts as changed.
   [ -z "$stamp" ] || TZ=UTC0 touch -t "$stamp" "$work/dream-notes.ref" 2>/dev/null
 
-  safe_git "$hooks" -C "$root" -c core.quotePath=false log --format= --name-only "$last..HEAD" -- "${dirs[@]}" \
+  # log -c names a note that first came in with a merge commit. Last, the
+  # folders git recorded as a repository of their own, which no other list has.
+  safe_git "$hooks" -C "$root" -c core.quotePath=false log -c --format= --name-only "$last..HEAD" -- "${dirs[@]}" \
       > "$work/dream-notes.log" 2>/dev/null \
     && safe_git "$hooks" -C "$root" -c core.quotePath=false diff --name-only HEAD -- "${dirs[@]}" \
       > "$work/dream-notes.new" 2>/dev/null \
@@ -2701,6 +2703,9 @@ dream_note_list() {
       >> "$work/dream-notes.new" 2>/dev/null \
     && safe_git "$hooks" -C "$root" -c core.quotePath=false ls-files --others --ignored --exclude-standard -- "${dirs[@]}" \
       > "$work/dream-notes.ignored" 2>/dev/null \
+    && safe_git "$hooks" -C "$root" -c core.quotePath=false ls-files --stage -- "${dirs[@]}" \
+      > "$work/dream-notes.stage" 2>/dev/null \
+    && awk -F'\t' '/^160000 / { print $2 "/" }' "$work/dream-notes.stage" >> "$work/dream-notes.new" \
     || { printf '%s\n' "$failed"; return 0; }
   # The pass may have committed an older journal with its own, so the newest.
   journal="$(safe_git "$hooks" -C "$root" diff-tree --root --no-commit-id --name-only -r "$last" -- 20-projects/_logs 2>/dev/null \
@@ -2708,54 +2713,69 @@ dream_note_list() {
   : > "$work/dream-notes.left"
   [ -n "$journal" ] && safe_git "$hooks" -C "$root" show "$last:$journal" 2>/dev/null | LC_ALL=C awk '
     { sub(/\r$/, "") }
-    /^#+ Left unread[ \t]*$/ { on = found = 1; n = 0; next }
-    /^#/ { on = 0 }
+    # A heading below its own level groups the paths and does not end it.
+    /^#+[ \t]/ {
+      match($0, /^#+/)
+      if ($0 ~ /^#+ Left unread[ \t]*$/) { on = found = 1; n = 0; top = RLENGTH } else if (RLENGTH <= top) on = 0
+      next
+    }
     on { gsub(/`/, ""); sub(/^[ \t]*[-*][ \t]+/, ""); sub(/[ \t]+$/, ""); if ($0 != "" && tolower($0) != "none") l[++n] = $0 }
     END { for (i = 1; i <= n; i++) print l[i]; exit !found }' > "$work/dream-notes.left" || section=0
 
   # One letter says where a path came from: l the journal, c a commit, u
-  # uncommitted, i ignored by git. x is a name that git quotes, or that holds a character which
-  # can break or reorder a line on a screen. g is a journal line that is no
-  # path of the kind listed here, r a folder with a repository of its own.
+  # uncommitted, i ignored by git. r is a folder with a repository of its own.
+  # g is a journal line that is no path of the kind listed here. No git quotes
+  # that line for us, so a backslash, which Windows reads as a separator, and
+  # control characters are turned away here. x is a name that git quotes, or
+  # that holds a character which can break or reorder a line on a screen.
   printf '\n## Notes added or changed since the last dream pass (%s), first 200\n' "$last"
   { sed 's/^/l /' "$work/dream-notes.left"; sed 's/^/c /' "$work/dream-notes.log"; sed 's/^/u /' "$work/dream-notes.new"; sed 's/^/i /' "$work/dream-notes.ignored"; } \
     | LC_ALL=C awk '
-      { t = substr($0, 1, 1); p = substr($0, 3) }
-      p == "" || seen[p]++ { next }
-      p ~ /^"/ || p ~ /\302[\200-\237]/ || p ~ /\342\200[\250-\256]/ || p ~ /\342\201[\246-\251]/ { if (p ~ /\.md"?$/) print "x " t; next }
+      { t = substr($0, 1, 1); p = substr($0, 3); top = p ~ /^(01-inbox|10-daily|20-projects\/_logs|90-auto-memory)\// && tolower(p) ~ /\.md$/ }
+      p == "" || seen[$0]++ { next }
+      t == "l" && (!top || ("/" p) ~ /\/[. ]+\// || p ~ /\\/ || p ~ /[\001-\037\177]/) { print "g " t; next }
       t != "l" && p ~ /\/$/ { print "r " p; next }
-      p !~ /^(01-inbox|10-daily|20-projects\/_logs|90-auto-memory)\// || p !~ /\.md$/ || ("/" p) ~ /\/\.\.?\// { if (t == "l") print "g " t; next }
-      p ~ /\/templates\// || p ~ /^20-projects\/_logs\/compaction-/ || p ~ /^20-projects\/_logs\/dream-[0-9][0-9][0-9][0-9]-/ { next }
+      p ~ /^"/ || p ~ /\302[\200-\237]/ || p ~ /\330\234/ || p ~ /\342\200[\216\217\250-\256]/ || p ~ /\342\201[\246-\251]/ { if (tolower(p) ~ /\.md"?$/ && !odd[p]++) print "x " t; next }
+      !top || p ~ /\/templates\// || p ~ /^20-projects\/_logs\/compaction-/ || p ~ /^20-projects\/_logs\/dream-[0-9][0-9][0-9][0-9]-/ { next }
       { print t " " p }' > "$work/dream-notes.all"
+  # Now only notes that are here go on. o is an uncommitted one from before the
+  # last pass.
   while IFS= read -r line; do
     p="${line#??}"
     case "$line" in
       'x '*) odd=$((odd + 1)); continue ;;
       'g '*) gone=$((gone + 1)); continue ;;
       'r '*) nested=$((nested + 1)); continue ;;
-      'i '*) ignored=$((ignored + 1)); continue ;;
     esac
     if [ ! -f "$root/$p" ] || [ -L "$root/$p" ]; then
       case "$line" in 'l '*) gone=$((gone + 1)) ;; esac
       continue
     fi
     case "$line" in
-      'u '*) if [ -e "$work/dream-notes.ref" ] && [ ! "$root/$p" -nt "$work/dream-notes.ref" ]; then old=$((old + 1)); continue; fi ;;
-      # Room is kept for new notes, whatever the journal names.
-      'l '*) carried=$((carried + 1)); if [ "$carried" -gt 150 ]; then cut=$((cut + 1)); continue; fi ;;
+      'u '*) if [ -e "$work/dream-notes.ref" ] && [ ! "$root/$p" -nt "$work/dream-notes.ref" ]; then line="o $p"; fi ;;
     esac
-    if [ "$n" -ge 200 ]; then cut=$((cut + 1)); continue; fi
-    n=$((n + 1))
-    printf '%s\n' "$p"
-  done < "$work/dream-notes.all"
-  [ "$n" -gt 0 ] || printf '(none)\n'
-  [ "$cut" -eq 0 ] || printf '[cut: %s more note(s) not shown, and no later pass will list them unless they change]\n' "$cut"
+    printf '%s\n' "$line"
+  done < "$work/dream-notes.all" > "$work/dream-notes.here"
+  # At most 150 come from the journal, so new notes have room whatever it names.
+  # One past the 150 still gets its place when it was changed since.
+  LC_ALL=C awk '
+    function put(p) { seen[p] = 1; if (++n > 200) cut++; else print p }
+    { t = substr($0, 1, 1); p = substr($0, 3) }
+    p in seen { next }
+    t == "l" { if (n < 150) put(p); else if (!(p in over)) { over[p] = 1; cut++ } next }
+    t == "c" || t == "u" { if (p in over) { delete over[p]; cut-- } put(p); next }
+    p in over { next }
+    { seen[p] = 1; if (t == "o") old++; else ignored++ }
+    END {
+      if (!n) print "(none)"
+      if (cut) print "[cut: " cut " more note(s) not shown, and no later pass will list them unless they change]"
+      if (old) print "[" old " uncommitted note(s) not listed, because their files are dated before the last pass]"
+      if (ignored) print "[" ignored " note(s) not listed, because git ignores them]"
+    }' "$work/dream-notes.here"
   [ "$section" -eq 1 ] || printf '[the last journal has no "Left unread" section, so notes that pass did not open are not listed]\n'
   [ "${made% *}" = "${made#* }" ] || printf '[the commit of the last pass was rewritten since, so notes that came in below it are not listed]\n'
-  [ "$old" -eq 0 ] || printf '[%s uncommitted note(s) not listed, because their files are dated before the last pass]\n' "$old"
   [ "$odd" -eq 0 ] || printf '[%s note(s) not listed, because of characters in their names]\n' "$odd"
   [ "$gone" -eq 0 ] || printf '[%s line(s) under "Left unread" in the last journal dropped, because no such note is here]\n' "$gone"
-  [ "$ignored" -eq 0 ] || printf '[%s note(s) not listed, because git ignores them]\n' "$ignored"
   [ "$nested" -eq 0 ] || printf '[%s folder(s) not looked into, because each is a git repository of its own]\n' "$nested"
   return 0
 }

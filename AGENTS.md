@@ -174,23 +174,23 @@ second names the last retention pass and how many notes it moved once one has ru
 pass is unknown when git cannot answer. The third gives the last commit the dream pass and the
 promotion pass each made, with its date, and is left out when the line above it says git cannot
 answer. An old dream date means the pass is not running, is failing, or writes journals that git
-ignores or that another machine has not pushed. A promotion pass that promotes nothing commits
-nothing, so an old promotion date can also mean that. The fourth names the template version this
-vault was created from, and says `No template provenance marker` when the vault has none. Some lines
-can come between the count line and those four. First a `vault-check: N link(s) refused` line, in
-both modes, when a link was refused: what it holds was not read, and the exit code is 2 unless a
-note violates an invariant, so `0 violation(s) across N` with exit 2 means some notes went
-unchecked. On a full scan only, a `vault-check: N note(s) could not be read` line means the same for
-notes the scan listed and could not open, and a `vault-check: a content-tier folder could not be
-read in full` line for a folder `find` could not read. Then, in both modes and since 1.11.0, one
-`vault-check: <note>:<line> — possible credential (<kind>); ...` line for each match in a checked
-note, a line two patterns match being named twice, and a total, or a `vault-check: DEGRADED - the
-credential scan` line when the scan could not read a note. These change no count and no exit code.
-**Never open a line one names to check it**, by any tool: reading it would put the secret into your
-context and your output. Tell the owner the note and line, and leave the redaction to them. A scan
-narrowed with `--` prints nothing on stdout after the count line except the refused line, the
-credential lines and that `DEGRADED` line. The violation lines themselves, C6–C9 among them, come
-before the count line, one `<note> — C<n> — <what>` line each.
+ignores, that a sync plugin commits first or that another machine has not pushed. A promotion pass
+that promotes nothing commits nothing, so an old promotion date can also mean that. The fourth names
+the template version this vault was created from, and says `No template provenance marker` when the
+vault has none. Some lines can come between the count line and those four. First a `vault-check: N
+link(s) refused` line, in both modes, when a link was refused: what it holds was not read, and the
+exit code is 2 unless a note violates an invariant, so `0 violation(s) across N` with exit 2 means
+some notes went unchecked. On a full scan only, a `vault-check: N note(s) could not be read` line
+means the same for notes the scan listed and could not open, and a `vault-check: a content-tier
+folder could not be read in full` line for a folder `find` could not read. Then, in both modes and
+since 1.11.0, one `vault-check: <note>:<line> — possible credential (<kind>); ...` line for each
+match in a checked note, a line two patterns match being named twice, and a total, or a
+`vault-check: DEGRADED - the credential scan` line when the scan could not read a note. These change
+no count and no exit code. **Never open a line one names to check it**, by any tool: reading it
+would put the secret into your context and your output. Tell the owner the note and line, and leave
+the redaction to them. A scan narrowed with `--` prints nothing on stdout after the count line
+except the refused line, the credential lines and that `DEGRADED` line. The violation lines
+themselves, C6–C9 among them, come before the count line, one `<note> — C<n> — <what>` line each.
 
 `0 violations across 0 files` is not a pass, and the script exits **2** with a `VACUOUS` message
 when it happens. It means the scan matched nothing — wrong working directory, a wrong
