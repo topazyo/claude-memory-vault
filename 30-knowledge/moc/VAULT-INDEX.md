@@ -12,9 +12,15 @@ last_reviewed: "2026-01-01"
 
 The conformance and freshness dashboard for this vault. Referenced as `[[VAULT-INDEX]]`.
 
-**Requires the [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) community plugin.**
-Until Dataview is installed and enabled, every block below renders as a plain code fence rather
-than a table. That is the expected first-run state, not a fault.
+**Needs no community plugin.** Every table below is a
+[Bases](https://obsidian.md/help/bases) block. Bases is a core plugin that this template keeps
+switched on, and it became public in Obsidian 1.9.10. In an older app, or with Bases switched off,
+each block shows as plain code instead of a table.
+
+> **These tables can be edited.** Typing in a cell changes that note's frontmatter, and clicking a
+> column header rewrites the block in this note. `last_verified` is shown through a formula so that
+> it cannot be typed over here: a stamp is earned by re-checking the claim
+> (`.claude/rules/verification.md`).
 
 All queries exclude `templates/` folders, because a template's placeholder frontmatter is not a
 conformance violation.
@@ -26,48 +32,117 @@ conformance violation.
 
 ## Active short-term notes
 
-```dataview
-table tier, status, project
-from "10-daily" and !"10-daily/templates"
-where tier = "short" and status = "active"
-sort created desc
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - file.inFolder("10-daily")
+    - '!file.inFolder("10-daily/templates")'
+    - tier == "short"
+    - status == "active"
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - tier
+      - status
+      - project
+      - created
+    sort:
+      - property: created
+        direction: DESC
 ```
 
 ## Medium-term logs needing review
 
-```dataview
-table tier, status, project, last_reviewed
-from "20-projects/_logs" and !"20-projects/_logs/templates"
-where tier = "medium" and status = "active" and !contains(file.name, "compaction-")
-sort last_reviewed asc
+```base
+formulas:
+  reviewed: 'if(last_reviewed.isEmpty(), "", last_reviewed)'
+properties:
+  formula.reviewed:
+    displayName: last_reviewed
+filters:
+  and:
+    - file.ext == "md"
+    - file.inFolder("20-projects/_logs")
+    - '!file.inFolder("20-projects/_logs/templates")'
+    - tier == "medium"
+    - status == "active"
+    - '!file.name.contains("compaction-")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - tier
+      - status
+      - project
+      - formula.reviewed
+    sort:
+      - property: formula.reviewed
+        direction: ASC
 ```
 
 ## Long-term standards due for review
 
-```dataview
-table tier, status, project, last_reviewed
-from "31-standards" and !"31-standards/templates"
-where tier = "long"
-sort last_reviewed asc
+```base
+formulas:
+  reviewed: 'if(last_reviewed.isEmpty(), "", last_reviewed)'
+properties:
+  formula.reviewed:
+    displayName: last_reviewed
+filters:
+  and:
+    - file.ext == "md"
+    - file.inFolder("31-standards")
+    - '!file.inFolder("31-standards/templates")'
+    - tier == "long"
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - tier
+      - status
+      - project
+      - formula.reviewed
+    sort:
+      - property: formula.reviewed
+        direction: ASC
 ```
 
 ## Dead-end notes (no outbound links)
 
 <!-- "Dead end" here = pages with no OUTGOING links. For pages nothing links TO
-     (no backlinks), swap file.outlinks -> file.inlinks; that variant is the
+     (no backlinks), swap file.links -> file.backlinks; that variant is the
      "Orphan notes" query further down. -->
 
-```dataview
-table title, file.link
-from "30-knowledge" or "31-standards" or "40-llm-wiki/wiki" or "20-projects"
-where tier = "long" and length(file.outlinks) = 0 and !contains(file.folder, "templates")
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+        - file.inFolder("20-projects")
+    - tier == "long"
+    - file.links.isEmpty()
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - title
 ```
 
 ## Conformance & freshness
 
 The verification hardening layer — see `.claude/rules/verification.md` for the rules these
-queries enforce. The optional keys `confidence` and `last_verified` are additive: Dataview
-ignores keys that nothing queries, so adding them breaks nothing.
+queries enforce. The optional keys `confidence` and `last_verified` are additive: a table
+ignores keys it does not name, so adding them breaks nothing.
 
 ### Schema violations (missing tier or type)
 
@@ -75,11 +150,32 @@ ignores keys that nothing queries, so adding them breaks nothing.
      about them at write time; this query catches whatever was written before the
      hook was installed, or by a tool that bypassed it. -->
 
-```dataview
-table tier, type, file.folder
-from "01-inbox" or "10-daily" or "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki"
-where (!tier or !type) and !contains(file.folder, "templates")
-sort file.folder asc
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("01-inbox")
+        - file.inFolder("10-daily")
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki")
+    - or:
+        - tier.isEmpty()
+        - type.isEmpty()
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - tier
+      - type
+      - file.folder
+    sort:
+      - property: file.folder
+        direction: ASC
 ```
 
 ### Impossible freshness stamps
@@ -87,21 +183,68 @@ sort file.folder asc
 <!-- A last_verified earlier than created is a defect in the STAMP, not a sign of
      staleness, and it is worth catching regardless of the note's age. -->
 
-```dataview
-table created, last_verified, tier
-from "31-standards" or "30-knowledge" or "40-llm-wiki/wiki"
-where last_verified and created and last_verified < created and !contains(file.folder, "templates")
+```base
+formulas:
+  verified: 'if(last_verified.isEmpty(), "", last_verified)'
+properties:
+  formula.verified:
+    displayName: last_verified
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("31-standards")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("40-llm-wiki/wiki")
+    - last_verified
+    - created
+    - last_verified < created
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - created
+      - formula.verified
+      - tier
 ```
 
 ### Long-term notes due for re-verification (>90 days or unreviewed)
 
-```dataview
-table last_reviewed, last_verified, confidence
-from "31-standards" or "30-knowledge" or "40-llm-wiki/wiki"
-where tier = "long" and !contains(file.folder, "templates")
-  and status != "superseded"
-  and (!last_reviewed or last_reviewed < date(today) - dur(90 days))
-sort last_reviewed asc
+```base
+formulas:
+  reviewed: 'if(last_reviewed.isEmpty(), "", last_reviewed)'
+  verified: 'if(last_verified.isEmpty(), "", last_verified)'
+properties:
+  formula.reviewed:
+    displayName: last_reviewed
+  formula.verified:
+    displayName: last_verified
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("31-standards")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("40-llm-wiki/wiki")
+    - tier == "long"
+    - '!file.folder.contains("templates")'
+    - status != "superseded"
+    - or:
+        - last_reviewed.isEmpty()
+        - 'last_reviewed < today() - "90d"'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - formula.reviewed
+      - formula.verified
+      - confidence
+    sort:
+      - property: formula.reviewed
+        direction: ASC
 ```
 
 ### Superseded notes
@@ -110,29 +253,89 @@ sort last_reviewed asc
      readable, which is what lets the vault answer "what did we believe before,
      and what changed our minds". -->
 
-```dataview
-table superseded_by, last_reviewed, tier
-from "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki/wiki"
-where status = "superseded" and !contains(file.folder, "templates")
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - status == "superseded"
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - superseded_by
+      - last_reviewed
+      - tier
 ```
 
 ### Orphan notes (nothing links to them)
 
-```dataview
-table file.folder, tier, type
-from "01-inbox" or "10-daily" or "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki/wiki"
-where length(file.inlinks) = 0 and !contains(file.folder, "templates")
-  and !contains(file.name, "compaction-") and !contains(file.name, "dream-")
-sort file.folder asc
+<!-- Bases does not refresh backlinks by itself: a note that gains a link stays
+     listed until this note is opened again. -->
+
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("01-inbox")
+        - file.inFolder("10-daily")
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - file.backlinks.isEmpty()
+    - '!file.folder.contains("templates")'
+    - '!file.name.contains("compaction-")'
+    - '!file.name.contains("dream-")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - file.folder
+      - tier
+      - type
+    sort:
+      - property: file.folder
+        direction: ASC
 ```
 
 ### Low-confidence / unverified notes
 
-```dataview
-table confidence, last_verified, tier
-from "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki/wiki"
-where confidence = "low" and !contains(file.folder, "templates")
-sort last_verified asc
+```base
+formulas:
+  verified: 'if(last_verified.isEmpty(), "", last_verified)'
+properties:
+  formula.verified:
+    displayName: last_verified
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - confidence == "low"
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - confidence
+      - formula.verified
+      - tier
+    sort:
+      - property: formula.verified
+        direction: ASC
 ```
 
 ### Promotion-loop freshness
@@ -144,12 +347,32 @@ so treat the number as "which side of the threshold am I on", not as a verified 
 run the dream-agent, it states the same figure in its journal's "Scan coverage" section, and the
 two should agree.
 
-```dataview
-table last_reviewed, (date(today) - date(last_reviewed)).days AS "Days since"
-from "31-standards" or "40-llm-wiki/wiki"
-where tier = "long" and last_reviewed and !contains(file.folder, "templates")
-sort last_reviewed desc
-limit 5
+```base
+formulas:
+  days_since: '(today() - date(last_reviewed)).days'
+properties:
+  formula.days_since:
+    displayName: Days since
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - tier == "long"
+    - last_reviewed
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - last_reviewed
+      - formula.days_since
+    sort:
+      - property: last_reviewed
+        direction: DESC
+    limit: 5
 ```
 
 ### Contradictions pending resolution
@@ -159,11 +382,33 @@ limit 5
      .claude/rules/vault-notes.md. Nothing here resolves itself; an entry clears
      only when a human adjudicates it. -->
 
-```dataview
-table contradicts, status, last_reviewed
-from "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki/wiki"
-where contradicts and !contains(file.folder, "templates")
-sort last_reviewed asc
+```base
+formulas:
+  reviewed: 'if(last_reviewed.isEmpty(), "", last_reviewed)'
+properties:
+  formula.reviewed:
+    displayName: last_reviewed
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - contradicts
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - contradicts
+      - status
+      - formula.reviewed
+    sort:
+      - property: formula.reviewed
+        direction: ASC
 ```
 
 ### Declared edges
@@ -173,10 +418,30 @@ sort last_reviewed asc
      single strings, and empty [] all occur — so the table renders them as-is
      rather than normalising. Nothing new is stored. -->
 
-```dataview
-table related_logs, source_notes, related_notes, superseded_by
-from "20-projects" or "30-knowledge" or "31-standards" or "40-llm-wiki/wiki"
-where (related_logs or source_notes or related_notes or superseded_by) and !contains(file.folder, "templates")
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("20-projects")
+        - file.inFolder("30-knowledge")
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - or:
+        - related_logs
+        - source_notes
+        - related_notes
+        - superseded_by
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - related_logs
+      - source_notes
+      - related_notes
+      - superseded_by
 ```
 
 ## See also

@@ -30,8 +30,8 @@ that has the agent onboard the vault and prove the wiring works, and the
 repository name and the `.claude/` folder are historical: Claude Code requires that location, and
 nothing in the folder except `settings.json` and one audit hook is Claude-only.
 
-**Start here:** follow the [Quickstart](#quickstart) — clone, open in Obsidian, install Dataview,
-then run the two verification commands. [`docs/setup.md`](docs/setup.md) has the long version,
+**Start here:** follow the [Quickstart](#quickstart) — clone, open in Obsidian, then run
+the two verification commands. [`docs/setup.md`](docs/setup.md) has the long version,
 and coding agents should read [`AGENTS.md`](AGENTS.md) first.
 
 **Contents:** [Why build this](#why-build-this-instead-of-using-an-existing-memory-system) ·
@@ -131,7 +131,8 @@ list of weaknesses, and a decision rule for picking the right tool.
 - **Four rules files**: three path-scoped (the frontmatter contract when an agent edits a note, the
   verification discipline, and a prompt-injection boundary for captured content) plus one global
   safety file that always loads.
-- **Dataview dashboards** and a tier-coloured graph view configuration.
+- **Dashboards** built on Obsidian's own Bases, with no plugin to install, and a tier-coloured graph
+  view configuration.
 
 ---
 
@@ -170,7 +171,7 @@ claude-memory-vault/
 │   │   ├── read-guard.sh            # pre-read hook: blocks .env, .env.*, secrets/ (Windsurf)
 │   │   └── instructions-loaded-log.sh # Claude Code only: audit log of instruction files loaded at start; OPT-IN, not registered
 │   ├── rules/
-│   │   ├── vault-notes.md           # frontmatter contract, wikilinks, Dataview, filing (path-scoped)
+│   │   ├── vault-notes.md           # frontmatter contract, wikilinks, dashboards, filing (path-scoped)
 │   │   ├── verification.md          # freshness, citation, earned-stamp discipline (path-scoped)
 │   │   ├── untrusted-captures.md    # prompt-injection boundary for captures (path-scoped)
 │   │   └── security.md              # global safety rules; no paths:, always loads
@@ -291,14 +292,12 @@ Code gets the most automation), and (strongly recommended) `jq`. See [Requiremen
    Obsidian will pick up the bundled `.obsidian/` configuration, including the tier-coloured
    graph.
 
-3. **Install the Dataview plugin — this is required.** Obsidian opens an unfamiliar vault in
-   **Restricted Mode**, where community plugins are disabled and there is no *Browse* button at
-   all, so start there: Settings → Community plugins → *Turn off Restricted Mode* → Browse →
-   *Dataview* → Install → Enable. Every dashboard in `30-knowledge/moc/` is a Dataview query and
-   will render as an unstyled code block until you do this. The bundled
-   `.obsidian/community-plugins.json` is only the list of plugin ids to *enable*. Obsidian does
-   not download anything from it, so a plugin you have not installed stays absent, with no
-   error. The graph plugins listed there are **optional**; the vault works fine without them.
+3. **Open `30-knowledge/moc/VAULT-INDEX.md` and check that you see tables.** The dashboards use
+   Bases, a core plugin this vault keeps switched on, so there is nothing to install and they work
+   in **Restricted Mode**, the state Obsidian opens an unfamiliar vault in. If you see code blocks
+   instead, update Obsidian to 1.9.10 or later. The three graph plugins listed in
+   `.obsidian/community-plugins.json` are **optional**, and that file is only the list of plugin ids
+   to *enable*: Obsidian does not download anything from it.
 
 4. **Point your harness at the vault.** Start a session with `<your-vault>` as the working
    directory.
@@ -374,7 +373,7 @@ rest are contract, enforced by review and by you.
 | `title` | contract | Human-readable title; may differ from the filename |
 | `tier` | **machine-checked (C2; its value C6)** | `short`, `medium`, or `long` — declares the note's expected lifetime, and must match the note's folder |
 | `type` | **machine-checked (C3; its value C7)** | `daily`, `project-log`, `standard`, `wiki-entity`, `moc`, `reference` |
-| `tags` | contract | Flat tag list; the Dataview dashboards group on these |
+| `tags` | contract | Flat tag list; the graph view colours notes by these |
 | `status` | contract | `active`, `stable`, `superseded` |
 | `created` | contract | ISO date the note was first written; never edited afterwards |
 | `last_reviewed` | contract | ISO date a human last *read* the note and still agreed with it |
@@ -490,8 +489,7 @@ where a violation can actually stop something.
 | --- | --- | --- |
 | `bash` | required | Git Bash on Windows; every hook, checker and runner is bash |
 | `git` | required | For the clone, for `git log` as the audit trail, and because the runners' commits are what make an unattended pass's writes revertible |
-| Obsidian | required | Any recent version; open the repo root as a vault |
-| Obsidian **Dataview** | **required** | Every dashboard is a Dataview query; without it they render as code blocks |
+| Obsidian | required | 1.9.10 or later, for the Bases dashboards; open the repo root as a vault |
 | `jq` | strongly recommended | Parses hook input. **Not bundled with Git for Windows**, so install it separately. Without it the lint hook falls back to a `sed` path-parse and warns loudly |
 | `perl` | recommended | Runs the invisible-character scan. Present on macOS, on most Linux distributions, and in Git for Windows |
 | `grep -P` | fallback only | A GNU extension, available on Linux but **absent from macOS BSD grep**. That is why the hook prefers `perl` |

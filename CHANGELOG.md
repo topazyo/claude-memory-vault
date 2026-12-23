@@ -25,6 +25,55 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.12.0 — 2026-12-23
+
+The dashboards no longer need a plugin, the nightly dream pass starts with the notes it has not
+seen, and `vault-check.sh` shows when the scheduled passes last left something behind.
+
+### Changed
+
+- **The 13 dashboards in `VAULT-INDEX.md` are Bases blocks instead of Dataview queries.** Bases is
+  an Obsidian core plugin, public since Obsidian 1.9.10, so there is nothing to install and
+  Restricted Mode can stay on. The queries ask what they asked before. Three things to know. A note
+  with no review date comes first in every review queue, one with an empty date included. The tables
+  can be edited, so `last_verified` is shown through a formula, which cannot be typed over. And the
+  orphan list does not refresh by itself: a note that gains a link stays listed until the index is
+  opened again. New vaults no longer list `dataview` in `.obsidian/community-plugins.json`. The
+  runners still treat it as a plugin that can run code, for vaults that keep it.
+- **The dream pass is given the changed notes and told to open them first.** `dream-pass.sh` now
+  lists, in `.claude/logs/dream-pass.git-state.txt`, the project logs, auto-memory notes, daily
+  notes and captures added or changed since the last dream commit. The agent is told to open those
+  before anything else, all of them up to 30 and at least 30 when there are more, and to name the
+  ones it did not open under `# Left unread` in its journal, and the runner puts those at the top of
+  the next list. The list stops at 200 notes, and says how many it left out. Before this the agent
+  chose from its own folder listing, which stops at 100 files, and in a large vault it could finish
+  without opening one auto-memory note.
+
+### Added
+
+- **A scheduled-pass line in `vault-check.sh`.** A full scan now prints the last commit the dream
+  pass and the promotion pass each made, with its date and age, or `none in this history`. An old
+  dream date means the pass is not running, is failing, or writes journals that git ignores or that
+  another machine has not pushed. A promotion pass that promotes nothing commits nothing, so an old
+  promotion date can also mean that. The line changes no count and no exit code, and is left out
+  when the retention line above it says git cannot answer.
+
+### Adopting this
+
+- **Obsidian 1.9.10 or later is needed for `VAULT-INDEX.md`.** Check Help → About first. In an older
+  app the tables show as code. They were tested on 1.15.1.
+- **If you edited the queries in `VAULT-INDEX.md`,** port your edits before you take the file:
+  `docs/customizing.md` §4 has the five rules a Bases block has to follow. Your own Dataview queries
+  in other notes keep working for as long as you keep the plugin.
+- **If only the shipped dashboards used Dataview,** you can remove the plugin. Nothing shipped needs
+  it.
+- **Take `dream-pass.sh`, `lib/runner-common.sh` and `.claude/agents/dream-agent.md` together.** The
+  library builds the list, the runner writes it, and the agent file says to read it.
+- **Expect a dream pass to cost more on a busy day.** In one measured run, a pass that opened 30
+  notes cost USD 0.71, against 0.43 to 0.52 for passes before this change.
+- **If a script of yours reads the last lines of `vault-check.sh` by position,** there is one more
+  line between the retention line and the template version line.
+
 ## 1.11.0 — 2026-12-14
 
 `vault-check.sh` now names lines that look like a credential, in every vault. Until now the only

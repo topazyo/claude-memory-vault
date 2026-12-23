@@ -45,8 +45,7 @@ find . -name 'EXAMPLE-*.md' -delete
 plugins. Change the colours from Obsidian's graph settings UI; it writes the config back for you.
 None of the shipped scripts read those colours.
 
-**Trim the Obsidian plugin set.** Dataview is required, because every dashboard in the vault is a
-Dataview query, and removing it turns them into inert code blocks. The three graph plugins
+**Trim the Obsidian plugin set.** No community plugin is required. The three graph plugins
 (`folders2graph`, `three-d-graph-view`, `extended-graph`) are optional; disable any of them
 without consequence. `.obsidian/community-plugins.json` is only the list of *enabled*
 plugin ids. Obsidian does not download anything from it, and you install each plugin yourself.
@@ -101,14 +100,14 @@ own notes and any file you added, which only you can list.
 | `.claude/rules/verification.md` | The rule's `paths:` frontmatter scope: the same six content-tier globs as `vault-notes.md`, not just the long tier. Update every entry. |
 | `.claude/rules/untrusted-captures.md` | The rule's `paths:` frontmatter scope — `01-inbox/**/*.md` and `40-llm-wiki/raw/**/*.md` only. This one is a **security boundary**: if the scope no longer matches the folder holding captured content, the prompt-injection rule stops loading for exactly the notes that need it. |
 | `.claude/rules/security.md` | Names folders in its body. (It has no `paths:` frontmatter — it is global and always loads.) |
-| `30-knowledge/moc/VAULT-INDEX.md` | Every Dataview dashboard names its folders in a `from` clause. Miss this and each dashboard quietly returns an empty table. |
+| `30-knowledge/moc/VAULT-INDEX.md` | Every dashboard names its folders in `file.inFolder(...)` filters. Miss this and each dashboard quietly returns an empty table. |
 | The five skills in `.claude/skills/` and their copies in `.agents/skills/` | `obsidian-save`, `wrap-up`, `resume`, `preserve` and `onboard-project` all name tier folders in their filing and reading instructions. Change both copies alike: `run-tests.sh` fails when they differ, and harnesses other than Claude Code read only `.agents/skills/`. |
 | `.claude/scripts/dream-pass.sh`, `.claude/scripts/promotion-pass.sh`, `.claude/scripts/promotion-pass.cmd` | The write fences and artifact assertions name `20-projects/_logs/`, `31-standards/` and `40-llm-wiki/wiki/`. Miss these and every run exits 2 (VIOLATION) or 1 (NO-ARTIFACT). `promotion-pass.cmd` names the long tier only in a comment; the `.cmd` wrappers run no tier folder. |
 | `.claude/scripts/vault-retention.sh` | `LOGS_REL` and `ARCH_REL` name `20-projects/_logs` and `99-archive/20-projects/_logs`, and its folder checks walk `20-projects` and `99-archive`. Miss them and the retention pass finds no `_logs` folder, says so, and archives nothing. |
 | `.claude/scripts/vault-update.sh` | `may_be_machinery()` names, whole, the five files the template ships inside content tiers (`VAULT-INDEX.md` and the four tier templates). A renamed one is no longer recognised as machinery, so `--check` no longer offers it to you as one. |
 | `.claude/manifest-rules` | The list deciding which files the template owns and which it hands over, by path: the tier templates and `VAULT-INDEX.md` among them. A renamed tier no rule names fails `vault-update.sh --verify-manifest`, loudly, the one place in this table where a miss is caught for you. |
 | `.claude/template-manifest` | The template's own record of the files it shipped, by path. Leave it as it is: it describes the template, not your layout, so after a rename `vault-update.sh --status` lists the moved files as changed or missing here. |
-| `.claude/scripts/lib/runner-common.sh` | The create-only check names `31-standards/` and `40-llm-wiki/wiki/` in a `case` pattern in `long_tier_existing` and another in `check_leftovers`, and `long_tier_existing` lists them for `git ls-tree`, and `REVERT_KEEP_DIRS` names the folders a put-back never removes. Miss the patterns and a promotion pass may change an existing long-tier note again, committed with exit 0 and nothing logged. `promotion-pass.sh` also names them in the grep that lists the long-tier notes a contained pass changed; miss that and a contained pass names none of the notes it left. `memory_override` names `90-auto-memory/.pass-agent`, the folder a claude-mode pass points Claude Code's memory at, in its checks and in the settings file it writes, and the fence's steering list names `90-auto-memory/`. Rename the folder in both together: miss them and a pass checks, and points memory at, a folder that is no longer your memory tier. |
+| `.claude/scripts/lib/runner-common.sh` | `dream_note_list` names `01-inbox`, `10-daily`, `20-projects/_logs` and `90-auto-memory`, in its `dirs` list and in one pattern. Miss them and the dream pass is not told about new notes in the renamed folder. The create-only check names `31-standards/` and `40-llm-wiki/wiki/` in a `case` pattern in `long_tier_existing` and another in `check_leftovers`, and `long_tier_existing` lists them for `git ls-tree`, and `REVERT_KEEP_DIRS` names the folders a put-back never removes. Miss the patterns and a promotion pass may change an existing long-tier note again, committed with exit 0 and nothing logged. `promotion-pass.sh` also names them in the grep that lists the long-tier notes a contained pass changed; miss that and a contained pass names none of the notes it left. `memory_override` names `90-auto-memory/.pass-agent`, the folder a claude-mode pass points Claude Code's memory at, in its checks and in the settings file it writes, and the fence's steering list names `90-auto-memory/`. Rename the folder in both together: miss them and a pass checks, and points memory at, a folder that is no longer your memory tier. |
 | `.claude/scripts/run-tests.sh` | Its synthetic fixture paths. These are *not* your vault, but leaving them stale means the suite stops testing the paths you actually use. |
 | `.obsidian/daily-notes.json` | The daily-note folder and template path (vault-root-relative). Obsidian will happily create daily notes in a folder that no longer matches your tier layout. |
 | `.gitignore` | The commented note-exclusion block in section 8 below. |
@@ -179,7 +178,7 @@ Three more optional keys are defined: `contradicts` and `superseded_by` (each a 
 `last_verified` date above. Those enums are the whole vocabulary. There is no `draft` or
 `archived` status, and the types are `project-log` and `wiki-entity`, not `log` and `entity`.
 
-**Adding a key is non-breaking.** Dataview ignores keys that nothing queries, the lint hook only
+**Adding a key is non-breaking.** A dashboard ignores keys it does not name, the lint hook only
 asserts that `tier` and `type` are present, and `vault-check.sh` only enforces its own nine
 invariants (a leading `---` fence, a `tier:` key, a `type:` key, `last_verified >= created` when
 both exist, and `last_verified` not in the future, with both dates in `YYYY-MM-DD` form; then the
@@ -213,12 +212,23 @@ Then add a dashboard that surfaces them. Nothing resolves a contradiction automa
 point of recording the edge is that **both notes still stand** until a human decides:
 
 ````markdown
-```dataview
-TABLE contradicts AS "Disagrees with", status, last_reviewed
-FROM "31-standards" OR "40-llm-wiki/wiki"
-WHERE contradicts AND length(contradicts) > 0
-  AND !contains(file.folder, "templates")
-SORT last_reviewed ASC
+```base
+filters:
+  and:
+    - file.ext == "md"
+    - or:
+        - file.inFolder("31-standards")
+        - file.inFolder("40-llm-wiki/wiki")
+    - contradicts
+    - '!file.folder.contains("templates")'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - contradicts
+      - status
+      - last_reviewed
 ```
 ````
 
@@ -270,10 +280,11 @@ read from the source of Clipper 1.8.6, released on 2026-11-29, and not run in th
 
 ---
 
-## 4. Writing your own Dataview query
+## 4. Writing your own dashboard
 
-A Dataview query is a fenced `dataview` block inside any note. The shipped frontmatter gives you
-plenty to query against.
+A dashboard is a fenced `base` block inside any note, read by Obsidian's core
+[Bases](https://obsidian.md/help/bases) plugin. The shipped frontmatter gives you plenty to query
+against.
 
 One habit first: **any query over a tier folder should exclude `*/templates/*`**, the way every
 shipped dashboard in `VAULT-INDEX.md` does. `31-standards/templates/long-term-standard.md` carries
@@ -282,17 +293,57 @@ hand-written query returns the template as a permanently stale standard.
 
 Stale long-term knowledge — standards whose verification stamp has aged past 180 days:
 
-```dataview
-TABLE status, confidence, last_verified AS "Verified"
-FROM "31-standards"
-WHERE tier = "long"
-  AND status != "superseded"
-  AND !contains(file.folder, "templates")
-  AND (!last_verified OR date(last_verified) < date(today) - dur(180 days))
-SORT last_verified ASC
+````markdown
+```base
+formulas:
+  verified: 'if(last_verified.isEmpty(), "", last_verified)'
+properties:
+  formula.verified:
+    displayName: last_verified
+filters:
+  and:
+    - file.ext == "md"
+    - file.inFolder("31-standards")
+    - tier == "long"
+    - status != "superseded"
+    - '!file.folder.contains("templates")'
+    - or:
+        - last_verified.isEmpty()
+        - 'last_verified < today() - "180d"'
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - status
+      - confidence
+      - formula.verified
+    sort:
+      - property: formula.verified
+        direction: ASC
 ```
+````
 
-Open promotion candidates by project — the medium tier waiting on a `/preserve` pass:
+Five rules the shipped dashboards follow. Break one of the first four and
+the table still renders, only wrong:
+
+- **Keep `file.ext == "md"`.** Bases lists every file in a folder, images and `.base` files
+  included.
+- **Test for a missing key with `key.isEmpty()`,** never `!key`.
+- **Show every column you sort on.** A sort on a hidden column is ignored.
+- **Sort a review queue on a formula like `verified` above.** A plain sort puts notes with no date
+  last, and those are the ones to review first.
+- **Show `last_verified` through a formula.** Cells can be edited, and a stamp typed into a table
+  was not earned (`.claude/rules/verification.md`). A formula cell cannot be typed in.
+
+Check any new query against a note you know should match before you trust an empty result: a filter
+on a key nothing sets returns an empty table, which reads exactly like "nothing is stale".
+
+[Dataview](https://blacksmithgu.github.io/obsidian-dataview/) still works beside Bases if you
+install it, and it can do some things the shipped blocks do not, such as a table with one row per
+group. It is a community plugin, so it needs Restricted Mode off, and its DataviewJS blocks run
+JavaScript from notes. Open promotion candidates by project, the medium tier waiting on a
+`/preserve` pass:
 
 ```dataview
 TABLE rows.file.link AS "Logs", length(rows) AS "Count"
@@ -303,13 +354,9 @@ GROUP BY project
 SORT length(rows) DESC
 ```
 
-Three things to keep in mind. After `GROUP BY`, only the group key and the `rows` array are in
-scope. A bare `created` or `last_reviewed` resolves to null, giving you a table of empty columns
-that renders rather than errors, so reach for `rows.<field>` as above. Dates must be wrapped in
-`date(...)` to compare; a bare string comparison sorts lexically and gives you plausible-looking
-nonsense. And a `WHERE` over a key nothing sets returns an empty table, which reads exactly like
-"nothing is stale" — check any new query against a note you know should match before you trust an
-empty result.
+In Dataview, after `GROUP BY` only the group key and the `rows` array are in scope. A bare `created`
+or `last_reviewed` resolves to null, giving you a table of empty columns that renders rather than
+errors, so reach for `rows.<field>` as above. Wrap dates in `date(...)` to compare them.
 
 ---
 
@@ -472,7 +519,7 @@ The vault is built for this. It needs three habits rather than any new machinery
 
 **Use the `project:` frontmatter key consistently.** Pick one slug per codebase and never vary it
 (`acme-api`, not `acme-api` in one note and `Acme API` in the next). Every cross-project dashboard
-groups on this field, and Dataview's grouping is case- and spelling-sensitive.
+shows this field, and a query on it is case- and spelling-sensitive.
 
 **Give each project a subfolder under `20-projects/_logs/<project-slug>/`** for session logs. Flat
 per-project files work at two projects and stop working at six. The `.gitignore` block in section 8

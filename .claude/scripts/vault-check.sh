@@ -963,6 +963,7 @@ if [ "${#NAMED[@]}" -eq 0 ]; then
   # the runners do it. The vault has to be the top of its own repository, or the
   # history being read belongs to something else.
   pass_line=""
+  pass_known=0
   if ! command -v git >/dev/null 2>&1; then
     pass_line="The last retention pass is unknown (git is not installed)."
   elif ! git_top="$(GIT_TERMINAL_PROMPT=0 git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || [ -z "$git_top" ]; then
@@ -989,10 +990,33 @@ if [ "${#NAMED[@]}" -eq 0 ]; then
         | awk '/^Vault-Retention-Move: / { n++ } END { print n + 0 }')"
       pass_line="The last retention pass ($(printf '%s' "$last_pass" | cut -f1) on $(printf '%s' "$last_pass" | cut -f2)) moved $moved note(s)."
     fi
+    pass_known=1
   fi
   printf 'vault-check: %s\n' "$pass_line"
 
-  # Which template version this vault records, in the same shape as the two
+  # When the dream and promotion passes last committed a note. A scheduled task
+  # that was turned off leaves nothing in the vault to notice. Every dream pass
+  # that succeeds writes a journal, but the journal is committed only where git
+  # does not ignore it, and a promotion pass that promotes nothing commits
+  # nothing, so this says what the history holds and leaves the judgement to the
+  # reader. Left out when the line above has said why the history is unknown.
+  if [ "$pass_known" -eq 1 ]; then
+    agent_line=""
+    for agent_pass in dream promotion; do
+      if last_pass="$(LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 git -C "$ROOT" \
+        -c core.fsmonitor=false -c log.showSignature=false -c grep.patternType=basic \
+        log -1 --grep="^Vault-Pass: $agent_pass\$" --format='%h on %cs, %cr' 2>/dev/null)" \
+        || ! git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+        last_pass="${last_pass:-none in this history}"
+      else
+        last_pass="unknown (git could not read the history)"
+      fi
+      agent_line="$agent_line${agent_line:+; }$agent_pass $last_pass"
+    done
+    printf 'vault-check: Last notes committed by a scheduled pass: %s.\n' "$agent_line"
+  fi
+
+  # Which template version this vault records, in the same shape as the
   # lines above: it reports, it does not judge, and it changes no count and no
   # exit code. Deliberately it does NOT hash anything. Reading every template
   # file would put dozens of file reads into the command people run most often,

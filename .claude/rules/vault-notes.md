@@ -14,7 +14,7 @@ When creating or editing notes in these folders:
 
 ## Frontmatter (YAML)
 
-- Every note starts with YAML frontmatter; keep keys consistent so Dataview queries work.
+- Every note starts with YAML frontmatter; keep keys consistent so the dashboards work.
 - Core keys: `title`, `tier`, `tags`, `status`, `type`, `created`, `last_reviewed`, `project`,
   `related_logs`.
 - `tier`: `short` (daily) | `medium` (project logs) | `long` (standards).
@@ -53,7 +53,7 @@ memories that are still needed, and it does so invisibly.
 ### Optional additive keys
 
 `confidence` (`high`|`medium`|`low`), `last_verified` (ISO date), and `contradicts` (wikilink).
-All non-breaking — Dataview ignores keys nothing queries. See `.claude/rules/verification.md`.
+All non-breaking — a dashboard ignores keys it does not name. See `.claude/rules/verification.md`.
 
 - Mirror the matching template in that folder's `templates/` subfolder.
 
@@ -66,10 +66,10 @@ All non-breaking — Dataview ignores keys nothing queries. See `.claude/rules/v
 - Every note links out to at least one peer or index. **A note with no links is a defect** — see
   the dead-end and orphan queries in [[VAULT-INDEX]].
 
-## Dataview
+## Dashboards
 
-- Dataview is active; keep frontmatter machine-readable (ISO dates `YYYY-MM-DD`, list values as
-  YAML lists) so queries don't break.
+- `VAULT-INDEX.md` queries frontmatter; keep it machine-readable (ISO dates `YYYY-MM-DD`, list
+  values as YAML lists) so queries don't break.
 
 ## Filing
 

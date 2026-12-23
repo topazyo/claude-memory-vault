@@ -476,7 +476,8 @@ folder and the auto-written `compaction-*.md` stubs. `90-auto-memory/` is machin
 deliberately out of scope, as are `99-archive/`, `.claude/` and the repo root. It prints what it
 finds, prints how many files it checked, and exits non-zero when something is wrong. It changes
 nothing. Given a note with a missing `tier:`, it will not add one. On a full scan it also reports
-how many notes sit in `99-archive/` and what the last retention pass moved, which is reporting in
+how many notes sit in `99-archive/`, what the last retention pass moved and when the dream and
+promotion passes last committed a note, which is reporting in
 the same spirit — it judges neither, and changes no count and no exit code, but without it a note
 the retention pass archived would leave no trace in anything this script prints.
 
@@ -560,7 +561,7 @@ every candidate, with a reason for each, a run that cannot judge logs why, and e
 to whoever ran it or scheduled it under cron or launchd (`docs/reference.md` § 4.3.1). `--dry-run`
 produces exactly that judgement and nothing else. The demand is not that a pass must always produce
 something. It is that a pass must never leave you unable to tell whether it did. (`docs/setup.md`
-covers installing `jq`, `perl` and the Dataview plugin.)
+covers installing `jq` and `perl`.)
 
 The shipped test suite in `.claude/scripts/run-tests.sh` applies the rule to itself with **both**
 positive and negative controls: a positive control is known-bad input the hook must flag, and a
@@ -597,10 +598,9 @@ that means before adopting it.
   for the old folder name in your own files before you declare the rename done. It is the
   template's largest customization cost, and it is worth deciding on the folder names before you
   have a thousand notes rather than after.
-- **Some of the value depends on Obsidian.** Dataview is required for the dashboards; without it
-  the vault is still a perfectly good directory of markdown, but the queries render as inert
-  code blocks. Obsidian also opens an unfamiliar vault in Restricted Mode, where community
-  plugins are disabled entirely until you turn it off.
+- **Some of the value depends on Obsidian.** The dashboards are Bases blocks, which need Obsidian
+  1.9.10 or later. In anything else the vault is still a perfectly good directory of markdown, but
+  the queries show as inert code blocks.
 - **The scale is personal.** This design assumes one person, or a small team with shared
   judgment, curating a long tier of tens of notes. It has not been designed for an organisation
   of a hundred contributors writing standards concurrently.
@@ -694,7 +694,7 @@ the manifest, so no update reports it and no vault needs it.
 
 - `AGENTS.md` — the operating instructions every harness follows for the whole vault. `CLAUDE.md`
   imports it for Claude Code and adds the Claude-only adapter notes.
-- `.claude/rules/vault-notes.md` — the frontmatter contract, wikilinks, Dataview, filing.
+- `.claude/rules/vault-notes.md` — the frontmatter contract, wikilinks, dashboards, filing.
   Path-scoped to the six content tiers.
 - `.claude/rules/verification.md` — freshness, citation, and the earned-stamp discipline. Also
   path-scoped to the six content tiers.

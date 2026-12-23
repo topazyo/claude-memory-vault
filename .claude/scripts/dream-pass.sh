@@ -199,7 +199,7 @@ main() {
   # earlier release has none, and the traps below would name functions that do
   # not exist, so the run lock would never be released. Refused before any trap,
   # lock or state.
-  for lib_fn in runner_on_exit runner_on_signal runner_record_session_once fence_tools_pin steering_imports vault_links links_refusal_text; do
+  for lib_fn in runner_on_exit runner_on_signal runner_record_session_once fence_tools_pin steering_imports vault_links links_refusal_text dream_note_list; do
     declare -F "$lib_fn" >/dev/null && continue
     printf '[%s] ERROR: lib/runner-common.sh has no %s, so this runner and the library come from different releases. Take runner-common.sh, dream-pass.sh, promotion-pass.sh and vault-retention.sh together. Refusing to run.\n' "$(ts)" "$lib_fn" >> "$LOG"
     exit 1
@@ -311,6 +311,13 @@ main() {
     if safe_git "$SNAP_DIR/nohooks" -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       printf '## git log --oneline -5\n'; safe_git "$SNAP_DIR/nohooks" -C "$ROOT" log --oneline -5 2>&1
       printf '\n## git status --short\n'; safe_git "$SNAP_DIR/nohooks" -C "$ROOT" status --short 2>&1
+      # Only when the vault is the top of its own repository, because elsewhere
+      # no pass commits a journal to compare with.
+      if [ "$VAULT_GIT" -eq 1 ]; then
+        dream_note_list "$ROOT" "$SNAP_DIR/nohooks" "$SNAP_DIR" "$((TIMEOUT + 900))"
+      else
+        printf '\n## The notes changed since the last dream pass are not listed: %s.\n' "$VAULT_GIT_NOTE"
+      fi
     else
       printf 'This vault is not a git repository; no history is available.\n'
     fi

@@ -394,7 +394,7 @@ standards argue against.
 
 ## Changing the frontmatter contract
 
-Adding an optional key is non-breaking; Dataview ignores keys nothing queries. Removing or
+Adding an optional key is non-breaking; a dashboard ignores keys it does not name. Removing or
 renaming `tier` or `type` breaks the lint hook, `vault-check.sh`, and most dashboards at once, so
 those changes need a matching update across `.claude/rules/`, both checkers, and
 `30-knowledge/moc/VAULT-INDEX.md`. See `docs/customizing.md` for the full list of files that

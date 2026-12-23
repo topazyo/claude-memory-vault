@@ -236,13 +236,13 @@ research, reimplemented as conventions or small scripts rather than copied:
 | --- | --- | --- |
 | Freshness stamps and confidence levels | COG, eugeniughelbur/obsidian-second-brain, breferrari/obsidian-mind | Split into `last_reviewed` and `last_verified`, plus `confidence` |
 | Superseded as a state, not a deletion | eugeniughelbur's lesson states, Graphiti's invalidate-not-delete | `status: superseded` with `superseded_by`, and `99-archive/` instead of delete |
-| Frontmatter and link conformance | breferrari/obsidian-mind write validation, ballred/obsidian-claude-pkm link checks | An advisory lint hook plus Dataview conformance dashboards |
+| Frontmatter and link conformance | breferrari/obsidian-mind write validation, ballred/obsidian-claude-pkm link checks | An advisory lint hook plus conformance dashboards |
 | Trust sweeps and post-condition re-reads | COG's memory-hygiene sweeps and post-condition checks | Folded into the promotion agent, which re-reads what it wrote |
 | Snapshot before an automated write | itechmeat/open-second-brain (principle only) | The runner commits exactly what the promotion pass wrote, after checking it, and puts back notes that fail |
 | Consolidation between sessions, not during them | Letta's sleep-time compute, basic-memory-skills | A scheduled dream pass, separate from the working session |
 | A checker that fails the build | GBrain's CI-enforced system-of-record check | `vault-check.sh`, run in CI on three operating systems |
 | Conflicts surfaced, never silently resolved | GBrain's synthesis rule, with the mem0 contradiction issue as the counter-example | `contradicts:` frontmatter, with both notes left active |
-| Frontmatter links as typed edges | GBrain's frontmatter-declared links | `superseded_by`, `related_notes` and `source_notes`, queried by Dataview |
+| Frontmatter links as typed edges | GBrain's frontmatter-declared links | `superseded_by`, `related_notes` and `source_notes`, listed by a dashboard |
 | Everything the loop needs ships in the repo | GBrain's self-contained skill packs | Skills, hooks, agents and runners under `.claude/`, with relative paths |
 
 Deliberately *not* borrowed: vector retrieval and reranking, LLM extraction into the tiers,
