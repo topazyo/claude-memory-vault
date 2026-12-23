@@ -2255,8 +2255,8 @@ else
   skip check-pass-dates 'git is not installed'
 fi
 
-# The shipped dashboards (1.12.0). Every fault below still renders a table in
-# Obsidian, with the wrong notes or the wrong order, so nothing else shows it.
+# The shipped dashboards (1.12.0). Most faults below still render a table in
+# Obsidian, with the wrong notes or the wrong order, so nothing else shows them.
 if [ "$SUITE_IS_TEMPLATE" = 1 ]; then
   ib_out="$(LC_ALL=C awk '
     function close_block(  i) {

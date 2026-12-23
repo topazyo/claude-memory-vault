@@ -27,8 +27,8 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ## 1.12.0 — 2026-12-23
 
-The dashboards no longer need a plugin, the nightly dream pass starts with the notes it has not
-seen, and `vault-check.sh` shows when the scheduled passes last left something behind.
+The dashboards no longer need a plugin, the nightly dream pass is told which notes
+are new to it, and `vault-check.sh` shows when the scheduled passes last left something behind.
 
 ### Changed
 

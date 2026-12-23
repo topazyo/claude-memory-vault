@@ -2655,7 +2655,7 @@ git_ignores() {
 
 # dream_note_list <root> <empty-hooks-dir> <work-dir> <seconds a pass may take>
 # Prints the section of the dream pass's state file that names the notes no pass
-# has opened yet, for an agent that has no shell and whose own listing of a
+# is known to have opened, for an agent that has no shell and whose own listing of a
 # folder stops at 100 files. In order: the notes the last pass named under
 # "# Left unread" in the journal it committed, so a backlog is worked off from
 # its old end; the notes committed since that pass, newest commit first; then
@@ -2665,9 +2665,10 @@ git_ignores() {
 # from the author date, which a rebase keeps.
 #
 # The journal is an agent's output, so a line of it counts only when it is the
-# path of a note that is here, in one of the four folders. Every reason a note
-# is missing from the list gets a line of its own, because an empty list has to
-# mean that nothing changed.
+# path of a note that is here, in one of the four folders. Templates,
+# journals and compaction stubs are left out on purpose. Every other reason a note
+# is missing gets a line of its own, because an empty list has to mean that
+# nothing changed.
 dream_note_list() {
   local root="$1" hooks="$2" work="$3" slack="$4"
   local last when made stamp journal line p n=0 carried=0 cut=0 old=0 odd=0 gone=0 ignored=0 nested=0 section=1

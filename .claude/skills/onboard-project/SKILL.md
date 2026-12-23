@@ -13,8 +13,8 @@ order — later steps reference the slug and paths the earlier ones fix.
    writing anything, so the first log describes the real project rather than a guess.
 
 2. **Choose the project slug.** Lowercase, hyphenated, stable: `acme-api`, never `Acme API`.
-   It becomes the `project:` frontmatter value in every log and the key dashboards show and
-   filter on, and that match is case- and spelling-sensitive. Check
+   It becomes the `project:` frontmatter value in every log and in the dashboards, where a second
+   spelling reads as a second project. Check
    `30-knowledge/moc/PROJECT-INDEX.md` first — if a near-match slug already exists, reuse it
    rather than creating a second spelling of the same project.
 

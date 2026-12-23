@@ -327,8 +327,7 @@ views:
 Five rules the shipped dashboards follow. Break one of the first four and
 the table still renders, only wrong:
 
-- **Keep `file.ext == "md"`.** Bases lists every file in a folder, images and `.base` files
-  included.
+- **Keep `file.ext == "md"`.** Bases lists every file in a folder, not only notes.
 - **Test for a missing key with `key.isEmpty()`,** never `!key`.
 - **Show every column you sort on.** A sort on a hidden column is ignored.
 - **Sort a review queue on a formula like `verified` above.** A plain sort puts notes with no date
@@ -519,7 +518,7 @@ The vault is built for this. It needs three habits rather than any new machinery
 
 **Use the `project:` frontmatter key consistently.** Pick one slug per codebase and never vary it
 (`acme-api`, not `acme-api` in one note and `Acme API` in the next). Every cross-project dashboard
-shows this field, and a query on it is case- and spelling-sensitive.
+shows this field, where a second spelling reads as a second project.
 
 **Give each project a subfolder under `20-projects/_logs/<project-slug>/`** for session logs. Flat
 per-project files work at two projects and stop working at six. The `.gitignore` block in section 8
