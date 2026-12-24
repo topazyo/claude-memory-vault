@@ -947,6 +947,30 @@ if [ "$files" -eq 0 ]; then
   exit 2
 fi
 
+# last_pass_commit <pass> <format>: the newest commit with that pass's trailer,
+# or nothing when there is none. Returns 1 when git could not read the history.
+# git log also fails on a branch with no commit yet, where "none" is the true
+# answer, and only git's message tells the two apart. LC_ALL=C keeps that message
+# in English; no test holds that, because it needs a git with translations. Any
+# other message counts as a failed read, so a wording this does not know ends as
+# "unknown" and never as "no pass".
+#
+# grep.patternType is pinned because --grep honours it from the user config,
+# and the anchors in the pattern are load bearing. Somebody carrying
+# grep.patternType=fixed in their own git config would otherwise be told
+# that no retention pass is in the history straight after a pass ran, which
+# is a wrong answer in the reassuring direction.
+last_pass_commit() {
+  local git_log
+  git_log=(git -C "$ROOT" -c core.fsmonitor=false -c log.showSignature=false -c grep.patternType=basic
+    log -1 --grep="^Vault-Pass: $1\$" --format="$2")
+  LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 "${git_log[@]}" 2>/dev/null && return 0
+  case "$(LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 "${git_log[@]}" 2>&1 >/dev/null)" in
+    *'does not have any commits yet'*) return 0 ;;
+  esac
+  return 1
+}
+
 # What the retention pass has taken out of the live tiers. 99-archive is not a
 # content tier and nothing above scans it, so without this line a note that has
 # been archived simply disappears from every count this script prints, and there
@@ -973,15 +997,9 @@ if [ "${#NAMED[@]}" -eq 0 ]; then
   elif [ "$(GIT_TERMINAL_PROMPT=0 git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
     pass_line="The last retention pass is unknown (this is a shallow clone, so the history is incomplete)."
   else
-    # grep.patternType is pinned because --grep honours it from the user config,
-    # and the anchors in the pattern are load bearing. Somebody carrying
-    # grep.patternType=fixed in their own git config would otherwise be told
-    # that no retention pass is in the history straight after a pass ran, which
-    # is a wrong answer in the reassuring direction.
-    last_pass="$(GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 git -C "$ROOT" \
-      -c core.fsmonitor=false -c log.showSignature=false -c grep.patternType=basic \
-      log -1 --grep='^Vault-Pass: retention$' --format='%h%x09%cs' 2>/dev/null)"
-    if [ -z "$last_pass" ]; then
+    if ! last_pass="$(last_pass_commit retention '%h%x09%cs')"; then
+      pass_line="The last retention pass is unknown (git could not read the history)."
+    elif [ -z "$last_pass" ]; then
       pass_line="No retention pass is in this repository's history."
     else
       moved="$(GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 git -C "$ROOT" \
@@ -999,14 +1017,13 @@ if [ "${#NAMED[@]}" -eq 0 ]; then
   # that succeeds writes a journal, but the journal is committed only where git
   # does not ignore it, and a promotion pass that promotes nothing commits
   # nothing, so this says what the history holds and leaves the judgement to the
-  # reader. Left out when the line above has said why the history is unknown.
+  # reader. Left out while pass_known is 0: git was not asked, because its answer
+  # would mean nothing. When git reports an error it is printed,
+  # because one pass's commit can lie above the damage and its date is still true.
   if [ "$pass_known" -eq 1 ]; then
     agent_line=""
     for agent_pass in dream promotion; do
-      if last_pass="$(LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 git -C "$ROOT" \
-        -c core.fsmonitor=false -c log.showSignature=false -c grep.patternType=basic \
-        log -1 --grep="^Vault-Pass: $agent_pass\$" --format='%h on %cs, %cr' 2>/dev/null)" \
-        || ! git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      if last_pass="$(last_pass_commit "$agent_pass" '%h on %cs, %cr')"; then
         last_pass="${last_pass:-none in this history}"
       else
         last_pass="unknown (git could not read the history)"

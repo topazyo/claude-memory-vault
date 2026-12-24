@@ -2255,6 +2255,104 @@ else
   skip check-pass-dates 'git is not installed'
 fi
 
+# What those two lines say when git reports an error reading the history
+# (1.12.1). 1.12.0 took any failed read for a history with no retention pass.
+if command -v git >/dev/null 2>&1; then
+  HU="$TMP/history-unreadable"
+  mkdir -p "$HU"
+  HU="$(cd "$HU" && pwd)"
+  hu_git() { git -C "$HU/$hu_case" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@" 2>/dev/null; }
+  hu_pass() { # <day> <pass>: one commit with that pass's trailer
+    GIT_COMMITTER_DATE="2026-01-$1T12:00:00Z" hu_git commit -q --no-verify --allow-empty -m p -m "Vault-Pass: $2"
+  }
+  hu_new() { # <name>: a vault with one note, in a repository with no commit
+    hu_case="$1"
+    mkdir -p "$HU/$1/31-standards"
+    printf -- '---\ntier: long\ntype: standard\n---\n\nSee [[ARCH-INDEX]].\n' > "$HU/$1/31-standards/a.md"
+    hu_git init -q
+  }
+  hu_copy() { cp -R "$HU/healthy" "$HU/$1"; hu_case="$1"; }
+  hu_ref() { printf '%s/%s/.git/%s' "$HU" "$hu_case" "$(hu_git symbolic-ref HEAD)"; }
+  hu_stub() { # <name> <argument pattern> <command>: a git that runs the command when an argument matches
+    mkdir -p "$HU/$1"
+    printf '#!/bin/sh\nfor a in "$@"; do\n  case "$a" in %s) : > "%s/ran"; %s ;; esac\ndone\nexec "%s" "$@"\n' \
+      "$2" "$HU/$1" "$3" "$(command -v git)" > "$HU/$1/git"
+    chmod +x "$HU/$1/git"
+  }
+  hu_bad=''
+  hu_want() { # <label> <retention line> <scheduled-pass line> [stub folder]
+    hu_got="$(PATH="${4:+$4:}$PATH" CLAUDE_PROJECT_DIR="$HU/$hu_case" VAULT_STATE_DIR="$HU/state" bash "$CHECK" 2>&1 \
+      | LC_ALL=C sed -n -E '/(retention|scheduled) pass/{s/(dream|promotion) [0-9a-f]{7,40} on/\1 SHA on/g;s/\([0-9a-f]{7,40} on/(SHA on/;s/, [0-9]+ [a-z]+(, [0-9]+ [a-z]+)? ago/, AGE/g;p;}')"
+    [ "$hu_got" = "vault-check: $2
+vault-check: Last notes committed by a scheduled pass: $3" ] || hu_bad="$hu_bad $1[$hu_got]"
+    # Without its marker the stub never stood in for git, and the case shows nothing.
+    [ -z "${4:-}" ] || [ -e "$4/ran" ] || hu_bad="$hu_bad $1[the stub git did not run]"
+  }
+  hu_plain_blind() { # <label>: a git log that pins nothing must miss the retention commit, or the case shows nothing
+    [ -z "$(hu_git log -1 --format=%H --grep='^Vault-Pass: retention$')" ] || hu_bad="$hu_bad $1[the fixture hides nothing]"
+  }
+  hu_unknown='unknown (git could not read the history)'
+  hu_none="No retention pass is in this repository's history."
+  hu_never='dream none in this history; promotion none in this history.'
+  hu_moved='The last retention pass (SHA on 2026-01-03) moved 1 note(s).'
+  hu_dates='dream SHA on 2026-01-04, AGE; promotion SHA on 2026-01-05, AGE.'
+
+  hu_new fresh
+  hu_want no-commit-yet "$hu_none" "$hu_never"
+
+  hu_new healthy
+  hu_git add -A
+  hu_git commit -q --no-verify -m base
+  hu_pass 03 'retention
+Vault-Retention-Move: a.md'
+  hu_pass 04 dream
+  hu_pass 05 promotion
+  hu_stub warn log 'echo "warning: noise" >&2'
+  hu_want git-warns "$hu_moved" "$hu_dates" "$HU/warn"
+  hu_stub nodream "'^Vault-Pass: dream\$'|'--grep=^Vault-Pass: dream\$'" 'exit 128'
+  hu_want dream-read-fails "$hu_moved" "dream $hu_unknown; promotion SHA on 2026-01-05, AGE." "$HU/nodream"
+
+  hu_copy pattern-fixed
+  hu_git config grep.patternType fixed
+  hu_plain_blind pattern-fixed
+  hu_want pattern-fixed "$hu_moved" "$hu_dates"
+
+  hu_copy replaced
+  hu_sha="$(hu_git -c grep.patternType=basic log -1 --format=%H --grep='^Vault-Pass: retention$')"
+  hu_git replace "$hu_sha" "$hu_sha~1"
+  [ -n "$(hu_git replace -l)" ] || hu_bad="$hu_bad replaced[no commit was replaced]"
+  hu_plain_blind replaced
+  hu_want replaced "$hu_moved" "$hu_dates"
+
+  hu_copy tip-missing
+  printf '1111111111111111111111111111111111111111\n' > "$(hu_ref)"
+  hu_want tip-missing "The last retention pass is $hu_unknown." "dream $hu_unknown; promotion $hu_unknown."
+
+  hu_copy ref-empty
+  : > "$(hu_ref)"
+  hu_want ref-empty "The last retention pass is $hu_unknown." "dream $hu_unknown; promotion $hu_unknown."
+
+  # The damage is below a dream commit, so git reads that date and then stops.
+  hu_new deep
+  hu_git add -A
+  hu_git commit -q --no-verify -m base
+  hu_git commit -q --no-verify --allow-empty -m missing
+  hu_sha="$(hu_git rev-parse HEAD)"
+  hu_git commit -q --no-verify --allow-empty -m between
+  hu_pass 04 dream
+  rm -f "$HU/deep/.git/objects/${hu_sha:0:2}/${hu_sha:2}"
+  hu_want deep-damage "The last retention pass is $hu_unknown." "dream SHA on 2026-01-04, AGE; promotion $hu_unknown."
+
+  ran check-history-unreadable
+  if [ -z "$hu_bad" ]; then
+    ok "vault-check says the last pass is unknown when git cannot read the history, and still gives each date it can read"
+  else
+    bad "vault-check's lines about a history git cannot read are wrong --$hu_bad"
+  fi
+else
+  skip check-history-unreadable 'git is not installed'
+fi
+
 # The shipped dashboards (1.12.0). Most faults below still render a table in
 # Obsidian, with the wrong notes or the wrong order, so nothing else shows them.
 if [ "$SUITE_IS_TEMPLATE" = 1 ]; then

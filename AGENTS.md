@@ -172,8 +172,9 @@ The four lines after the count report rather than judge, and none of them change
 exit code. The first says how many notes the retention pass has taken out of the live tiers. The
 second names the last retention pass and how many notes it moved once one has run, and says the last
 pass is unknown when git cannot answer. The third gives the last commit the dream pass and the
-promotion pass each made, with its date, and is left out when the line above it says git cannot
-answer. An old dream date means the pass is not running, is failing, or writes journals that git
+promotion pass each made, with its date, or `unknown` for a pass git could not read. It is left out
+unless git is installed and the vault is the top folder of its own repository, not a shallow clone.
+An old dream date means the pass is not running, is failing, or writes journals that git
 ignores, that a sync plugin commits first or that another machine has not pushed. A promotion pass
 that promotes nothing commits nothing, so an old promotion date can also mean that. The fourth names
 the template version this vault was created from, and says `No template provenance marker` when the
