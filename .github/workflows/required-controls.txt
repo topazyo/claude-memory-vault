@@ -179,6 +179,7 @@ c7-dash-folder-backup ubuntu macos windows
 c8-commit-reason-logged ubuntu macos windows
 c9-dry-run-keeps-record ubuntu macos windows
 check-backslash-name ubuntu macos windows
+check-history-unreadable ubuntu macos windows
 check-one-walk ubuntu macos windows
 check-pass-dates ubuntu macos windows
 check-retry-vanished ubuntu macos windows

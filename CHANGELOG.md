@@ -25,6 +25,39 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.12.1 — 2026-12-24
+
+One fix to what `vault-check.sh` says about a git history it cannot read, and more time for this
+repository's Windows CI job.
+
+### Fixed
+
+- **`vault-check.sh` no longer says "No retention pass is in this repository's history" when git
+  could not read that history.** It ignored git's error, so a damaged repository read like one no
+  retention pass had run in, although the documentation promised "unknown". It now prints `The last
+  retention pass is unknown (git could not read the history).`
+- **The dream and promotion line no longer says "none in this history" when the branch's file under
+  `.git/refs/` is empty.** It says `unknown` for both.
+- **That line is now printed on a read error as well,** with the date of each pass git could still
+  read and `unknown` for the other. The 1.12.0 entry below, which stays as it was published, says it
+  is left out whenever the retention line cannot answer. That still holds outside a repository and
+  in a shallow clone.
+
+Counts and exit codes are unchanged. One case is still wrong: when the branch's ref itself is gone,
+git gives the message it gives for a new repository, so both lines still say that no pass has run.
+
+### Changed
+
+- This repository's CI gives the Windows control-suite job 180 minutes instead of 120. No vault
+  receives that file.
+
+### Adopting this
+
+- Take `vault-check.sh` and `run-tests.sh` together. The new control in the suite fails against the
+  old `vault-check.sh`.
+- **If `vault-check.sh` now says git could not read the history,** 1.12.0
+  hid that and the update did not cause it. Copy the vault's folder first, then run `git fsck` in it.
+
 ## 1.12.0 — 2026-12-23
 
 The dashboards no longer need a plugin, the nightly dream pass is told which notes

@@ -57,7 +57,12 @@ jobs:
     # end. Linux took about 10 minutes and macOS 12 to 17 on the same commits, so
     # 120 still catches a hung step in two hours rather than six, and on Windows
     # leaves about fifty minutes over the slowest finished run.
-    timeout-minutes: 120
+    #
+    # 180 on Windows since 1.12.1, measured: over the last 32 runs its finished
+    # jobs took 67 to 114 minutes, and one was cancelled at 120 with no control
+    # failed. 180 leaves 66 minutes over the slowest finished run. Linux and
+    # macOS keep 120.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 120 }}
     strategy:
       fail-fast: false
       matrix:

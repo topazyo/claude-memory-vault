@@ -529,12 +529,13 @@ out of scope above and a note that has been archived would otherwise simply vani
 count this script prints, leaving no way to tell an archived vault from one that has lost notes.
 The second line names the last `vault-retention.sh` pass and counts its `Vault-Retention-Move:`
 trailers once one has run, says so when none has, and says the last pass is unknown when git
-cannot answer, for instance in a shallow clone or outside a repository. Neither line changes a
+cannot answer: in a shallow clone, outside a repository, or when git reports an error reading the
+history. Neither line changes a
 count or the exit code, and `vault-check.sh -- <note>...` prints neither, because a scan of named
 notes is answering a different question.
 
-The scheduled-pass line comes next, under the same rules, and is left out when the line above it
-says git cannot answer. For the dream and the promotion pass it gives the short hash, date and age
+The scheduled-pass line comes next, under the same rules, and is left out in a shallow clone and
+outside a repository. For the dream and the promotion pass it gives the short hash, date and age
 of the newest commit with that pass's `Vault-Pass:` trailer, `none in this history`, or `unknown`
 when git cannot read it. An old dream date means the pass is not running, is failing, or writes
 journals that git ignores, that a sync plugin commits first or that another machine has not pushed.
