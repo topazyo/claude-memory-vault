@@ -14,7 +14,7 @@ which runs for about 10 minutes on Linux, 12 to 17 on macOS and about an hour on
 
 | Tool | What it is for | Required? | Check it is present |
 | --- | --- | --- | --- |
-| **Obsidian** | Reads the vault, renders the Dataview dashboards, draws the graph | Required to *use* the vault as a human; an agent alone does not need it | Launch it; Help → About shows the version |
+| **Obsidian** | Reads the vault, renders the dashboards (1.9.10 or later), draws the graph | Required to *use* the vault as a human; an agent alone does not need it | Launch it; Help → About shows the version |
 | **A coding-agent harness** | Writes and promotes notes. Claude Code runs the hooks, skills and subagents automatically; any other harness that reads `AGENTS.md` follows the same contract (§ 6a) | Required | e.g. `claude --version` |
 | **bash** | Every hook and script is a bash script. macOS and Linux have it; on Windows it comes with Git for Windows | Required | `bash --version` |
 | **git** | Cloning the template, and the commits the runners make of each pass's notes, which are what make an unattended pass's writes revertible | Required | `git --version` |
@@ -100,31 +100,28 @@ first push, not after.
 
 ---
 
-## 3. Open it as an Obsidian vault, and install Dataview
+## 3. Open it as an Obsidian vault
 
 1. Open Obsidian → **Open folder as vault** → select `<your-vault>`.
 2. Obsidian will read the checked-in `.obsidian/` config: the tier-coloured graph, and
-   the list of community plugins the vault expects.
-3. Go to **Settings → Community plugins**, turn off Restricted Mode if prompted, and install
-   **Dataview**. Then **enable** it. Installing is not enabling, and this catches people.
+   the list of optional community plugins.
+3. Open `30-knowledge/moc/VAULT-INDEX.md` and confirm you see tables rather than code fences.
 
-   Restricted Mode exists for a reason: community plugins run code with the same access to your
-   files as Obsidian itself. Install only the plugins you have decided to trust. Dataview is the
-   one this vault needs.
+**No community plugin is needed.** Every dashboard in that note is a Bases block, and Bases is a
+core plugin that `.obsidian/core-plugins.json` keeps switched on. It became public in Obsidian
+1.9.10. You can leave **Restricted Mode** on: it blocks community plugins, which run code with the
+same access to your files as Obsidian itself, and it does not affect Bases.
+(`30-knowledge/moc/PROJECT-INDEX.md` is a hand-maintained table, not a query.)
 
-**Dataview is required.** Every dashboard in `30-knowledge/moc/VAULT-INDEX.md` is a Dataview
-query. Until the plugin is enabled, that note renders them as empty code blocks or as raw query
-text. It is not broken; it is unpowered. (`30-knowledge/moc/PROJECT-INDEX.md` is a
-hand-maintained table, not a query.)
-
-Restart Obsidian (or use **Reload app without saving**) after enabling, then open `VAULT-INDEX.md`
-and confirm you see tables rather than code fences.
+The tables can be edited. Typing in a cell changes that note's frontmatter, and clicking a column
+header rewrites the block in `VAULT-INDEX.md`, which `vault-update.sh --status` then reports as a
+change of yours.
 
 ---
 
 ## 4. Optional: the graph plugins
 
-`.obsidian/community-plugins.json` also lists three optional graph plugins:
+`.obsidian/community-plugins.json` lists three optional graph plugins:
 `folders2graph`, `three-d-graph-view`, and `extended-graph`. They change how the vault's link
 graph is drawn: folder nodes, a 3-D view, and extended styling respectively. Nothing in the
 system depends on them; skip them if you want a lean install.
@@ -191,7 +188,7 @@ with it:
 - **Fill them by hand.** They are one-word substitutions and there are at most a few per note.
 - **Install Templater** (community plugin), which supports prompts and dynamic values, and adapt
   the placeholders to its syntax. This is a customization you own; the shipped templates use the
-  core syntax so that the vault works with zero community plugins beyond Dataview.
+  core syntax so that the vault works with zero community plugins.
 
 ---
 
@@ -397,12 +394,15 @@ A full scan looks like this:
 vault-check: 0 violation(s) across 9 file(s) checked (as of 2026-01-01).
 vault-check: 99-archive/ holds 0 note(s) on disk.
 vault-check: No retention pass is in this repository's history.
+vault-check: Last notes committed by a scheduled pass: dream none in this history; promotion none in this history.
 vault-check: This vault records template version X.Y.Z. Run bash .claude/scripts/vault-update.sh --status for what has changed since, and see docs/updating.md for where to fetch a newer release.
 ```
 
-The count is the line to read. The three after it report rather than judge, and none of them
+The count is the line to read. The four after it report rather than judge, and none of them
 changes the exit code. Two of them say what the retention pass has taken out of the live tiers, so
-an archived vault can be told apart from one that lost notes. The last names the template version
+an archived vault can be told apart from one that lost notes. The next gives the date the dream and
+promotion passes last committed a note: if you scheduled the dream pass and its date is more than a
+day or two old, look at `.claude/logs/dream-agent.log`. The last names the template version
 this vault was created from. See `docs/reference.md` § 4.3.1 and
 [`updating.md`](updating.md).
 
@@ -1049,7 +1049,7 @@ cannot convert, a shared `TMPDIR`) are in
 | — | Hooks still silent, on Windows | No bash on `PATH` for the `"shell": "bash"` invocation | Install Git for Windows and confirm `bash --version` works in the shell you launch Claude Code from |
 | — | `vault-lint: jq not found; path parsing is degraded` | `jq` is missing — expected on a stock Git for Windows | Install jq (step 1). The hook keeps working, less reliably, until you do |
 | — | `INVISIBLE-CHAR SCAN DID NOT RUN (no perl, no grep -P)` | Neither scanner is available on this machine | Install perl. Do **not** treat earlier "clean" lint lines from that machine as evidence — they were unscanned |
-| — | Dataview tables in `VAULT-INDEX.md` show as code blocks or raw text | Dataview installed but not enabled, or not installed at all | Settings → Community plugins → enable **Dataview**, then reload Obsidian |
+| — | Tables in `VAULT-INDEX.md` show as code blocks | Obsidian is older than 1.9.10, or the Bases core plugin is off | Update Obsidian, or Settings → Core plugins → enable **Bases** |
 | — | A new note renders `{{project}}` / `{{concept}}` / `{{selection}}` literally | Core Templates does not support those placeholders | Fill them by hand, or install Templater and adapt the syntax (step 5) |
 | 2 | `vault-check: 0 violation(s) across 0 file(s)` plus `VACUOUS`, exit 2 | The checker scanned nothing — **this is not a pass**. The 2 says the checker could not run, as against the 1 that says a note is wrong | Check `CLAUDE_PROJECT_DIR`, and that the `TIERS=` line in the script still names folders that exist. Add a note and re-run until the file count is non-zero |
 | 3 | Dream or promotion runner exits 3 and the log says `REFUSED` | `VAULT_AGENT=command` without `VAULT_ALLOW_UNENFORCED_TOOLS=1` | Sandbox the wrapper first (§ 8, *Running the passes with another harness*), then set the variable. The refusal is the intended behaviour |
@@ -1104,7 +1104,7 @@ cannot convert, a shared `TMPDIR`) are in
 | — | Dream or promotion runner logs `WARNING: no sha256sum or shasum was found, so the runner checks its folder for the pass with cksum` | Neither `sha256sum` nor `shasum` is on the runner's `PATH`, so the record of its folder for the pass, taken before the agent starts and checked when it returns, uses `cksum`, a CRC that anyone able to write the folder can make a file match | Put `sha256sum` or `shasum` on the `PATH` the scheduled task gets. The pass still runs |
 | — | A runner logs `WARNING: the environment set ..., which change the repository, index, objects or configuration git uses, and the runner cleared them` | The environment the runner was started in exported some of git's variables for one repository, such as `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or `GIT_CONFIG_COUNT`, which the line names. The runners clear them as their library loads: with `GIT_DIR` naming another repository, a 1.4.1 pass committed there (measured on Linux). So settings a parent git passed down with `-c` (in `GIT_CONFIG_PARAMETERS`), and those set through `GIT_CONFIG_COUNT`, `safe.directory` among them, no longer reach the pass (a `git` wrapper on `PATH` that adds `-c` to every call is not affected), and a vault git reached only through `GIT_DIR`, with no `.git` entry of its own, now reads as no repository: dream and promotion passes run without committing, and the retention runner refuses (reasoned) | Remove the variables from the task's environment, and put a setting such as `safe.directory` in the account's global git configuration. For a vault whose git directory lies elsewhere, a `.git` file in the vault naming it (`gitdir: <path>`, with no part ending in a dot) would let git find it (reasoned) |
 | — | The log says the output of the pass is kept in the state directory | The pass was stopped by a signal before its output reached the `.run.log` in the vault, where writing is safe only after containment, a stop left a process that may still be running (`KILL_FAILED`), or a `WARNING` just before says the run log could not be written, for example because a folder or an unreadable file is in its place | Read `<runner>.interrupted.run` in the state directory the log names to see where the pass was. For a `WARNING`, fix what it names at the run-log path. A `WARNING` that names what is at that path (a folder, a link, or a path the output could not be renamed to) gives the new name the output was kept under instead. Read that file, then remove what is in the way. A `WARNING` that the output may be inside what took the path means something replaced it during the run, so look inside it. A `WARNING` that the output is lost means this run's output is gone. It says whether what is still at that path is an earlier run's output or something else, which you remove |
-| — | A journal never becomes eligible and the log says it was committed without a dream trailer | A sync plugin committed the journal before the runner could, so it carries no `Vault-Pass: dream` trailer and there is no way to prove a machine wrote it | Turn off the plugin's auto-commit, or schedule it after the dream pass. Existing journals in that state have to be archived by hand. Obsidian Git's "auto commit-and-sync" interval is the usual cause, and setting it longer than the passes take is enough |
+| — | A journal never becomes eligible and the log says it was committed without a dream trailer | A sync plugin committed the journal before the runner could, so it carries no `Vault-Pass: dream` trailer and there is no way to prove a machine wrote it. The dream pass also finds no new commit of its own, so its next list repeats notes it already had | Turn off the plugin's auto-commit, or schedule it after the dream pass. Existing journals in that state have to be archived by hand. Obsidian Git's "auto commit-and-sync" interval is the usual cause, and setting it longer than the passes take is enough |
 | — | `vault-check: <note>:<line> — possible credential (<kind>); do not open this line, redact it by hand`, after the count line, exit unchanged (since 1.11.0); or a runner log's `CREDENTIAL:` line | A line of that note has the shape of a secret: a known token prefix, a private key header, or a key name such as `password:` followed by a long value. It may be ordinary prose that happens to match | Open the note yourself, not through an agent, go to the line and replace the secret; rotate it if it was real. If the note was committed, the secret is in the history too. If it is prose, reword the line. Nothing refuses over it, so nothing else needs doing. [`reference.md` §4.1](reference.md#41-vault-checksh--frontmatter-invariants-c1c9) lists what is looked for |
 
 ### One more, because it is the template's biggest customization cost

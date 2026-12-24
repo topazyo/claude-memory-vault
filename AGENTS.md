@@ -30,7 +30,7 @@ Read in this order, before your first write:
    The folder is called `.claude/` because Claude Code requires that location. The files are plain
    Markdown, and they bind every harness equally.
 3. **`30-knowledge/moc/ARCH-INDEX.md`** — the map of content, and the entry point to whatever the
-   vault already knows. `VAULT-INDEX.md` holds the Dataview health queries; `PROJECT-INDEX.md`
+   vault already knows. `VAULT-INDEX.md` holds the health dashboards; `PROJECT-INDEX.md`
    lists wired projects.
 
 Read the rules *first* because they are the contract the lint hook
@@ -79,7 +79,7 @@ entity. Something reaches `31-standards/` only after it has survived a real proj
 ## 4. Before you write a note
 
 Every note opens with a YAML frontmatter block. `tier:` and `type:` are **mandatory and
-machine-checked**; the rest are conventional but keep the Dataview dashboards working. Dates are
+machine-checked**; the rest are conventional but keep the dashboards working. Dates are
 ISO `YYYY-MM-DD`. Their values are checked too, and since release 1.8.0 each of these is a
 violation (`vault-check.sh` exits 1): a `tier` that is not the tier of the folder the note is in
 (§3, C6), a `type` that is not one of the values there (C7), a long-tier note with no wikilink
@@ -164,29 +164,33 @@ A passing run looks like this, with a **non-zero** file count (on the vault as s
 vault-check: 0 violation(s) across 9 file(s) checked (as of 2026-01-15).
 vault-check: 99-archive/ holds 0 note(s) on disk.
 vault-check: No retention pass is in this repository's history.
+vault-check: Last notes committed by a scheduled pass: dream none in this history; promotion none in this history.
 vault-check: This vault records template version X.Y.Z. Run bash .claude/scripts/vault-update.sh --status for what has changed since, and see docs/updating.md for where to fetch a newer release.
 ```
 
-The three lines after the count report rather than judge, and none of them changes a count or the
+The four lines after the count report rather than judge, and none of them changes a count or the
 exit code. The first says how many notes the retention pass has taken out of the live tiers. The
 second names the last retention pass and how many notes it moved once one has run, and says the last
-pass is unknown when git cannot answer. The third names the template version this vault was created
-from, and says `No template provenance marker` when the vault has none. Some lines can come
-between the count line and those three. First a `vault-check: N link(s) refused` line, in both
-modes, when a link was refused: what it holds was not read, and the exit code is 2 unless a note
-violates an invariant, so `0 violation(s) across N` with exit 2 means some notes went unchecked.
-On a full scan only, a `vault-check: N note(s) could not be read` line means the same for notes
-the scan listed and could not open, and a `vault-check: a content-tier folder could not be read in
-full` line for a folder `find` could not read. Then, in both modes and since 1.11.0, one
-`vault-check: <note>:<line> — possible credential (<kind>); ...` line for each match in a checked
-note, a line two patterns match being named twice, and a total, or a
-`vault-check: DEGRADED - the credential scan` line when the scan could not read a note. These
-change no count and no exit code. **Never open a line one names to check it**, by any tool:
-reading it would put the secret into your context and your output. Tell the owner the note and
-line, and leave the redaction to them. A scan narrowed with `--` prints nothing on stdout after
-the count line except the refused line, the credential lines and that `DEGRADED` line. The
-violation lines themselves, C6–C9 among them, come before the count line, one
-`<note> — C<n> — <what>` line each.
+pass is unknown when git cannot answer. The third gives the last commit the dream pass and the
+promotion pass each made, with its date, and is left out when the line above it says git cannot
+answer. An old dream date means the pass is not running, is failing, or writes journals that git
+ignores, that a sync plugin commits first or that another machine has not pushed. A promotion pass
+that promotes nothing commits nothing, so an old promotion date can also mean that. The fourth names
+the template version this vault was created from, and says `No template provenance marker` when the
+vault has none. Some lines can come between the count line and those four. First a `vault-check: N
+link(s) refused` line, in both modes, when a link was refused: what it holds was not read, and the
+exit code is 2 unless a note violates an invariant, so `0 violation(s) across N` with exit 2 means
+some notes went unchecked. On a full scan only, a `vault-check: N note(s) could not be read` line
+means the same for notes the scan listed and could not open, and a `vault-check: a content-tier
+folder could not be read in full` line for a folder `find` could not read. Then, in both modes and
+since 1.11.0, one `vault-check: <note>:<line> — possible credential (<kind>); ...` line for each
+match in a checked note, a line two patterns match being named twice, and a total, or a
+`vault-check: DEGRADED - the credential scan` line when the scan could not read a note. These change
+no count and no exit code. **Never open a line one names to check it**, by any tool: reading it
+would put the secret into your context and your output. Tell the owner the note and line, and leave
+the redaction to them. A scan narrowed with `--` prints nothing on stdout after the count line
+except the refused line, the credential lines and that `DEGRADED` line. The violation lines
+themselves, C6–C9 among them, come before the count line, one `<note> — C<n> — <what>` line each.
 
 `0 violations across 0 files` is not a pass, and the script exits **2** with a `VACUOUS` message
 when it happens. It means the scan matched nothing — wrong working directory, a wrong
@@ -316,7 +320,7 @@ the harness's state somewhere else rather than widening the fence. Setup details
   many files to turn the report green is resolution-by-writing. Fix notes one at a time, with the
   reason in hand.
 - **Do not stamp `last_verified` as part of an unrelated edit.**
-- **Do not create top-level folders** or rename the numbered ones. Dataview queries, the rule
+- **Do not create top-level folders** or rename the numbered ones. The dashboards, the rule
   path-scopes, and both checkers hardcode them.
 - **Do not hand-edit `90-auto-memory/`.** It is machine-managed and deliberately out of scope.
   The one exception is `90-auto-memory/.pass-agent/`, where a claude-mode dream or promotion pass

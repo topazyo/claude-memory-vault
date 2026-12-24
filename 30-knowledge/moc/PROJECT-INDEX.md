@@ -14,7 +14,7 @@ related_notes:
 # Projects wired to this vault
 
 The register of every codebase whose memory lives here. Unlike [[VAULT-INDEX]], this is a
-hand-maintained table, not a Dataview query, because no frontmatter key can tell you a
+hand-maintained table, not a query, because no frontmatter key can tell you a
 repo was onboarded. Only the human who did it can.
 
 > **This is a scaffold.** The row below is a fictional example showing the intended shape.
