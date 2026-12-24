@@ -2294,7 +2294,7 @@ vault-check: Last notes committed by a scheduled pass: $3" ] || hu_bad="$hu_bad 
   hu_unknown='unknown (git could not read the history)'
   hu_none="No retention pass is in this repository's history."
   hu_never='dream none in this history; promotion none in this history.'
-  hu_moved='The last retention pass (SHA on 2026-01-03) moved 0 note(s).'
+  hu_moved='The last retention pass (SHA on 2026-01-03) moved 1 note(s).'
   hu_dates='dream SHA on 2026-01-04, AGE; promotion SHA on 2026-01-05, AGE.'
 
   hu_new fresh
@@ -2303,7 +2303,8 @@ vault-check: Last notes committed by a scheduled pass: $3" ] || hu_bad="$hu_bad 
   hu_new healthy
   hu_git add -A
   hu_git commit -q --no-verify -m base
-  hu_pass 03 retention
+  hu_pass 03 'retention
+Vault-Retention-Move: a.md'
   hu_pass 04 dream
   hu_pass 05 promotion
   hu_stub warn log 'echo "warning: noise" >&2'
@@ -2317,8 +2318,9 @@ vault-check: Last notes committed by a scheduled pass: $3" ] || hu_bad="$hu_bad 
   hu_want pattern-fixed "$hu_moved" "$hu_dates"
 
   hu_copy replaced
-  hu_sha="$(hu_git log -1 --format=%H --grep='^Vault-Pass: retention$')"
+  hu_sha="$(hu_git -c grep.patternType=basic log -1 --format=%H --grep='^Vault-Pass: retention$')"
   hu_git replace "$hu_sha" "$hu_sha~1"
+  [ -n "$(hu_git replace -l)" ] || hu_bad="$hu_bad replaced[no commit was replaced]"
   hu_plain_blind replaced
   hu_want replaced "$hu_moved" "$hu_dates"
 

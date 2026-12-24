@@ -38,13 +38,14 @@ repository's Windows CI job.
   retention pass is unknown (git could not read the history).`
 - **The dream and promotion line no longer says "none in this history" when the branch's file under
   `.git/refs/` is empty.** It says `unknown` for both.
-- **That line is now printed on a read error as well,** with the date of each pass git could still
-  read and `unknown` for the other. The 1.12.0 entry below, which stays as it was published, says it
-  is left out whenever the retention line cannot answer. That still holds outside a repository and
-  in a shallow clone.
+- **`AGENTS.md` and `docs/reference.md` now say when that line is left out.** They and the 1.12.0
+  entry below, which stays as it was published, said it is left out whenever the retention line
+  cannot answer. On a read error it was printed in 1.12.0 and still is, with the date of each pass
+  git can read and `unknown` for the others.
 
-Counts and exit codes are unchanged. One case is still wrong: when the branch's ref itself is gone,
-git gives the message it gives for a new repository, so both lines still say that no pass has run.
+Counts and exit codes are unchanged. One case still reads as no pass: when the branch's ref itself
+is gone, git gives the message it gives for a new repository, so both lines still say that no pass
+has run.
 
 ### Changed
 
@@ -55,8 +56,8 @@ git gives the message it gives for a new repository, so both lines still say tha
 
 - Take `vault-check.sh` and `run-tests.sh` together. The new control in the suite fails against the
   old `vault-check.sh`.
-- **If `vault-check.sh` now says git could not read the history,** 1.12.0
-  hid that and the update did not cause it. Copy the vault's folder first, then run `git fsck` in it.
+- **If `vault-check.sh` now says git could not read the history,** the update did not
+  cause it. Copy the vault's folder first, then run `git fsck` in it.
 
 ## 1.12.0 — 2026-12-23
 

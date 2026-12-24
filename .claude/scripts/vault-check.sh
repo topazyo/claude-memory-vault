@@ -1017,8 +1017,8 @@ if [ "${#NAMED[@]}" -eq 0 ]; then
   # that succeeds writes a journal, but the journal is committed only where git
   # does not ignore it, and a promotion pass that promotes nothing commits
   # nothing, so this says what the history holds and leaves the judgement to the
-  # reader. Left out only where neither read could mean anything: outside a
-  # repository and in a shallow clone. When git reports an error it is printed,
+  # reader. Left out while pass_known is 0: git was not asked, because its answer
+  # would mean nothing. When git reports an error it is printed,
   # because one pass's commit can lie above the damage and its date is still true.
   if [ "$pass_known" -eq 1 ]; then
     agent_line=""
