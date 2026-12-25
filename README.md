@@ -121,7 +121,7 @@ list of weaknesses, and a decision rule for picking the right tool.
   writer so a compacted session leaves a trace, and an audit log of which instruction files loaded
   at session start. Claude Code runs all three after the matching event. The lint also takes file
   paths as arguments, so any harness, editor or script can call it.
-- **A conformance checker** (`vault-check.sh`) that checks five frontmatter invariants and exits
+- **A conformance checker** (`vault-check.sh`) that checks nine frontmatter invariants and exits
   non-zero on violation, or when it scanned nothing. CI (`.github/workflows/ci.yml`) runs it on
   Linux, macOS and Windows, plus a job using macOS's system bash 3.2. An **opt-in git pre-commit
   gate** (`.claude/githooks/pre-commit`) runs it before every commit, whatever harness wrote the

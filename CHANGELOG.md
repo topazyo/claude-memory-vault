@@ -25,6 +25,20 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.12.2 — 2026-12-25
+
+One word in `README.md`. No script, hook or rule changes.
+
+### Fixed
+
+- **`README.md` said `vault-check.sh` checks five frontmatter invariants.** It checks nine, C1 to
+  C9, as the frontmatter contract section of the same file already said.
+
+### Adopting this
+
+- Nothing has to be done. `README.md` is a seed file, so if you kept its *What you get* section,
+  change "five frontmatter invariants" to "nine" by hand.
+
 ## 1.12.1 — 2026-12-24
 
 One fix to what `vault-check.sh` says about a git history it cannot read, and more time for this
