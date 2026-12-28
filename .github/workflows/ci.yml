@@ -69,8 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - &report-environment
-        name: Report the environment
+      - name: Report the environment
         shell: bash
         run: |
           echo "bash:  $BASH_VERSION"
@@ -118,14 +117,9 @@ jobs:
       # A platform-gated control that skipped proves nothing on that platform,
       # so each job names the controls that must have run on its system. The
       # suite fails a named control that printed SKIP or never ran.
-      - &control-suite
-        name: Control suite
-        id: suite
+      - name: Control suite
         shell: bash
         env:
-          # Set only in the windows-suite job: which part of the suite this is,
-          # as <i>/<n>, n being the number of jobs in that matrix.
-          PART: ${{ matrix.part && format('{0}/{1}', matrix.part, strategy.job-total) || '' }}
           # The ids this platform must run are in required-controls.txt beside
           # this file, one per line with its platforms, and so are the reasons
           # some of them skip a platform.
@@ -158,19 +152,7 @@ jobs:
             unset RUN_TESTS_REQUIRED
             echo "::notice title=Required controls dropped::not the template repository, so the ids frozen in required-controls.txt are not enforced"
           fi
-          if [ -z "$PART" ]; then
-            bash .claude/scripts/run-tests.sh
-            exit 0
-          fi
-          # A part prints LEFT for a required id it did not run, so what it did
-          # run goes to the windows-latest job, which adds the parts up.
-          log="$RUNNER_TEMP/suite-part.log"
-          RUN_TESTS_SHARD="$PART" bash .claude/scripts/run-tests.sh | tee "$log"
-          awk -v part="$PART" '
-            /^run-tests: RUN_TESTS_SHARD=/ { sub(/^.*one part of the suite: /, ""); gsub(/ /, ","); sections = $0 }
-            /^  PASS  required control .* ran on this platform$/ { ids = ids " " $4 }
-            /^=== [0-9]+ passed, 0 failed \(part / { passed = $2; closing = $8 }
-            END { split(part, p, "/"); print "part" p[1] "=" part, passed, closing, sections ids }' "$log" >> "$GITHUB_OUTPUT"
+          bash .claude/scripts/run-tests.sh
 
       # vault-check.sh exits 2 when it scans zero notes, so a path-resolution
       # regression fails this step on its own and no separate vacuity check is
@@ -181,8 +163,7 @@ jobs:
       # shipped tree to them: a template note a vault copies must not teach a
       # shape the checker refuses. (1.7.0-1.7.9 grepped for WARNING lines here,
       # which changed neither the count nor the exit code then.)
-      - &frontmatter-invariants
-        name: Frontmatter invariants
+      - name: Frontmatter invariants
         shell: bash
         run: |
           rc=0
@@ -199,12 +180,11 @@ jobs:
   # the windows-latest job.
   windows-suite:
     name: windows-latest, suite part ${{ matrix.part }}
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
         part: [1, 2, 3, 4, 5, 6, 7]
     outputs:
       part1: ${{ steps.suite.outputs.part1 }}
@@ -216,8 +196,51 @@ jobs:
       part7: ${{ steps.suite.outputs.part7 }}
     steps:
       - uses: actions/checkout@v4
-      - *report-environment
-      - *control-suite
+
+      # As in the checks job above, whose comments give the reasons.
+      - name: Report the environment
+        shell: bash
+        run: |
+          echo "bash:  $BASH_VERSION"
+          echo "uname: $(uname -s)"
+          echo "locale:"
+          locale 2>&1 | sed 's/^/  /' || echo "  locale: MISSING"
+          echo "awk version:"
+          awk --version 2>&1 | head -n 1 | sed 's/^/  /' || echo "  unknown"
+          for t in jq perl awk sed find date; do
+            printf '%-6s %s\n' "$t" "$(command -v "$t" || echo MISSING)"
+          done
+          echo "node:  $(node --version 2>/dev/null || echo MISSING)"
+
+      - name: Control suite, one part
+        id: suite
+        shell: bash
+        env:
+          # <i>/<n>, n being the number of jobs in this matrix.
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          TEMPLATE_REPO: ${{ github.repository_id == '1368450026' }}
+        # The required ids are dropped outside this repository, and held
+        # non-empty here, for the reasons the Control suite step above gives.
+        run: |
+          if [ "$TEMPLATE_REPO" = true ]; then
+            RUN_TESTS_REQUIRED="$(awk -v want=windows -f .github/workflows/required-controls.awk .github/workflows/required-controls.txt)" \
+              || { echo "::error title=The required controls could not be read::required-controls.awk refused required-controls.txt for windows; the line above says why."; exit 1; }
+            export RUN_TESTS_REQUIRED
+            [ -n "${RUN_TESTS_REQUIRED:-}" ] || { echo "::error title=No required controls::RUN_TESTS_REQUIRED is empty in the template repository, so no control would be held to running."; exit 1; }
+            export VAULT_TEMPLATE_MAINTAINER=1
+          else
+            unset RUN_TESTS_REQUIRED
+            echo "::notice title=Required controls dropped::not the template repository, so the ids frozen in required-controls.txt are not enforced"
+          fi
+          # A part prints LEFT for a required id it did not run, so what it did
+          # run goes to the windows-latest job, which adds the parts up.
+          log="$RUNNER_TEMP/suite-part.log"
+          RUN_TESTS_SHARD="$PART" bash .claude/scripts/run-tests.sh | tee "$log"
+          awk -v part="$PART" '
+            /^run-tests: RUN_TESTS_SHARD=/ { sub(/^.*one part of the suite: /, ""); gsub(/ /, ","); sections = $0 }
+            /^  PASS  required control .* ran on this platform$/ { ids = ids " " $4 }
+            /^=== [0-9]+ passed, 0 failed \(part / { passed = $2; closing = $8 }
+            END { split(part, p, "/"); print "part" p[1] "=" part, passed, closing, sections ids }' "$log" >> "$GITHUB_OUTPUT"
 
   # The required check for Windows. It passes only when every part passed, the
   # parts together ran every section once, and every control Windows requires
@@ -255,7 +278,13 @@ jobs:
             exit 1
           fi
 
-      - *frontmatter-invariants
+      - name: Frontmatter invariants
+        shell: bash
+        run: |
+          rc=0
+          out="$(bash .claude/scripts/vault-check.sh)" || rc=$?
+          printf '%s\n' "$out"
+          [ "$rc" -eq 0 ] || exit "$rc"
 
   bash32:
     name: macOS with system bash 3.2
