@@ -25,6 +25,30 @@ bash .claude/scripts/vault-update.sh --check --from ../template-new
 
 ---
 
+## 1.13.0 — 2026-12-28
+
+The control suite can run in parts, so this repository's Windows checks can run them side by side.
+No script, hook or rule that a vault runs changes, only the suite that tests them.
+
+### Added
+
+- **`RUN_TESTS_SHARD=<i>/<n>` runs one part of `run-tests.sh`.** The parts are whole sections,
+  shared out by how long each takes on Windows, and together they run every section once.
+  `docs/reference.md` §4.2 describes it. A run without it covers the whole suite, as before.
+
+### Changed
+
+- **The `runners` and `retention` sections are split.** `runners` is now `runners`,
+  `runners-fence`, `runners-commits`, `runners-history`, `runners-lock` and `runners-signals`, and
+  `retention` is now `retention` and `retention-recovery`. The controls are the same. To run what
+  `RUN_TESTS_ONLY=runners` or `RUN_TESTS_ONLY=retention` ran before, run each of the new names.
+- This repository's CI runs the Windows control suite in seven parts. No vault receives that file.
+
+### Adopting this
+
+- Nothing has to be done. If a script of yours sets `RUN_TESTS_ONLY=runners` or
+  `RUN_TESTS_ONLY=retention`, add the new names above, or it now covers less.
+
 ## 1.12.2 — 2026-12-25
 
 One word in `README.md`. No script, hook or rule changes.
