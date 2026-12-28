@@ -49,6 +49,11 @@ CI (`.github/workflows/ci.yml`) runs both on ubuntu-latest, macos-latest and win
 separate job that runs them under macOS's system `/bin/bash` 3.2. It deliberately does **not**
 install `jq`, because `jq` is absent by default on macOS and in Git for Windows and the hooks are
 written to degrade loudly without it, and installing it in CI would hide the case most users hit.
+On Windows the suite runs in seven parts on separate runners (`windows-suite`), because one job took
+81 to 118 minutes, and the `windows-latest` job passes only when the parts add up to the whole suite.
+A new section goes in `SUITE_SECTIONS` as before. Give it a time in `SUITE_SECONDS` if it is long.
+A section can run without the ones before it, so what two sections need goes in a block both open
+with `suite_any`.
 
 A control you add records itself with `ran <id>`, and CI fails until the id is on a line of
 `.github/workflows/required-controls.txt` with each platform whose job must run it (`ubuntu`,

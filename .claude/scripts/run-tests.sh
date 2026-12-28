@@ -20,9 +20,14 @@
 #           runs one section after the shared fixtures, then the closing checks.
 #           It is for working on that section; CI and every release run the
 #           whole suite. The sections are listed in SUITE_SECTIONS below.
+#         RUN_TESTS_SHARD=<i>/<n> bash .claude/scripts/run-tests.sh
+#           runs part i of n of the whole suite, whole sections at a time, then
+#           the closing checks. The n parts together run every section once. CI
+#           splits its Windows run this way.
 # Exit:   0 = all controls passed, 1 = at least one failed,
 #         64 = RUN_TESTS_ONLY names no section, or is combined with
-#         RUN_TESTS_REQUIRED.
+#         RUN_TESTS_REQUIRED or RUN_TESTS_SHARD, or RUN_TESTS_SHARD is not a
+#         part of the suite.
 # Writes: nothing outside a temporary directory, which is removed on exit.
 #         On Windows one twin also makes, and removes, a folder under Git Bash's /tmp.
 
@@ -31,8 +36,48 @@ set -u
 # The sections, in the order they run. Each one below is wrapped in
 # `if suite_section <name>; then ... fi`, so this list and those lines must
 # agree; the suite-filter section checks that they do.
-SUITE_SECTIONS='lint check no-jq postcompact read-guard harness-configs pi omp skills runners retention collation pre-commit update suite-filter'
+SUITE_SECTIONS='lint check no-jq postcompact read-guard harness-configs pi omp skills runners runners-fence runners-commits runners-history runners-lock runners-signals retention retention-recovery collation pre-commit update suite-filter'
+# Roughly what each section takes on GitHub's Windows runner, in seconds. Only
+# the balance between parts rests on it: a section missing here counts as 60,
+# and still runs.
+SUITE_SECONDS='lint:28 check:83 no-jq:45 postcompact:9 read-guard:13 harness-configs:12 pi:5 omp:12 skills:1 runners:552 runners-fence:787 runners-commits:990 runners-history:1010 runners-lock:374 runners-signals:823 retention:784 retention-recovery:738 collation:1 pre-commit:3 update:344 suite-filter:3'
+# Prints the sections of one part, in the order they run: the longest section
+# not yet placed goes to the part with the least so far, until all are placed.
+suite_shard() {  # suite_shard <i> <n>
+  awk -v part="$1" -v parts="$2" -v names="$SUITE_SECTIONS" -v secs="$SUITE_SECONDS" 'BEGIN {
+    n = split(names, name, " "); m = split(secs, pair, " ")
+    for (j = 1; j <= m; j++) { split(pair[j], kv, ":"); cost[kv[1]] = kv[2] }
+    for (j = 1; j <= n; j++) if (!(name[j] in cost)) cost[name[j]] = 60
+    for (k = 1; k <= n; k++) {
+      top = 0
+      for (j = 1; j <= n; j++) if (!(j in at) && (!top || cost[name[j]] + 0 > cost[name[top]] + 0)) top = j
+      low = 1
+      for (q = 2; q <= parts; q++) if (load[q] + 0 < load[low] + 0) low = q
+      at[top] = low; load[low] += cost[name[top]]
+    }
+    for (j = 1; j <= n; j++) if (at[j] == part) { printf "%s%s", sep, name[j]; sep = " " }
+  }'
+}
+# Read once and unset, so a suite this one starts is never narrowed by it.
+SUITE_SHARD="${RUN_TESTS_SHARD:-}"
+unset RUN_TESTS_SHARD
 RUN_TESTS_ONLY="${RUN_TESTS_ONLY:-}"
+SUITE_RUN="$SUITE_SECTIONS"
+if [ -n "$SUITE_SHARD" ]; then
+  if [ -n "$RUN_TESTS_ONLY" ]; then
+    printf 'run-tests: RUN_TESTS_ONLY and RUN_TESTS_SHARD cannot be combined.\n' >&2
+    exit 64
+  fi
+  SUITE_RUN=
+  if printf '%s\n' "$SUITE_SHARD" | LC_ALL=C grep -Eqx '[1-9][0-9]?/[1-9][0-9]?' \
+     && [ "${SUITE_SHARD%/*}" -le "${SUITE_SHARD#*/}" ] && [ "${SUITE_SHARD#*/}" -le "$(printf '%s\n' "$SUITE_SECTIONS" | wc -w)" ]; then
+    SUITE_RUN="$(suite_shard "${SUITE_SHARD%/*}" "${SUITE_SHARD#*/}")"
+  fi
+  if [ -z "$SUITE_RUN" ]; then
+    printf 'run-tests: RUN_TESTS_SHARD=%s is not a part of this suite: give <i>/<n>, with i from 1 to n and n no more than its number of sections.\n' "$SUITE_SHARD" >&2
+    exit 64
+  fi
+fi
 if [ -n "$RUN_TESTS_ONLY" ]; then
   suite_known=
   for suite_name in $SUITE_SECTIONS; do
@@ -42,6 +87,7 @@ if [ -n "$RUN_TESTS_ONLY" ]; then
     printf 'run-tests: RUN_TESTS_ONLY=%s is not a section of this suite. The sections are: %s\n' "$RUN_TESTS_ONLY" "$SUITE_SECTIONS" >&2
     exit 64
   fi
+  SUITE_RUN="$RUN_TESTS_ONLY"
   # A required control lives in one section, so naming any while running
   # another would report it as not run. Refused rather than ignored.
   if [ -n "${RUN_TESTS_REQUIRED:-}" ]; then
@@ -49,16 +95,21 @@ if [ -n "$RUN_TESTS_ONLY" ]; then
     exit 64
   fi
 fi
-# True for every section in a full run, and only for the named one under
-# RUN_TESTS_ONLY. SUITE_SECTION_RAN lets the summary prove the named section
+# suite_any is true when this run covers any of the sections named, and is for
+# what several sections share. suite_section guards a section itself, once each.
+# SUITE_SECTIONS_RAN lets the summary prove every section this run was to cover
 # was reached, so a filter that matched nothing cannot end green.
-SUITE_SECTION_RAN=
-suite_section() {  # suite_section <name>
-  if [ -z "$RUN_TESTS_ONLY" ] || [ "$RUN_TESTS_ONLY" = "$1" ]; then
-    SUITE_SECTION_RAN="$1"
-    return 0
-  fi
+SUITE_SECTIONS_RAN=
+suite_any() {  # suite_any <name>...
+  local name
+  for name in "$@"; do
+    case " $SUITE_RUN " in *" $name "*) return 0 ;; esac
+  done
   return 1
+}
+suite_section() {  # suite_section <name>
+  suite_any "$1" || return 1
+  SUITE_SECTIONS_RAN="${SUITE_SECTIONS_RAN:+$SUITE_SECTIONS_RAN }$1"
 }
 
 # Say up front how long this takes, so a slow run is never mistaken for a hang.
@@ -68,6 +119,8 @@ printf 'run-tests: control suite for the hooks, the checker and the scheduled ru
 printf 'run-tests: about 10 minutes on Linux, 12 to 17 on macOS, about an hour on Windows (GitHub runners). Results print as they complete.\n'
 if [ -n "$RUN_TESTS_ONLY" ]; then
   printf 'run-tests: RUN_TESTS_ONLY=%s: this run covers that one section, not the suite. A full run is what CI and a release need.\n' "$RUN_TESTS_ONLY"
+elif [ -n "$SUITE_SHARD" ]; then
+  printf 'run-tests: RUN_TESTS_SHARD=%s: this run covers one part of the suite: %s\n' "$SUITE_SHARD" "$SUITE_RUN"
 fi
 
 # Whether this is the template project or a vault made from it (C18, 1.7.1).
@@ -5251,7 +5304,10 @@ fi
 fi  # section skills
 
 # ------------------------------------------------ scheduled runners --------
-if suite_section runners; then
+# The runner sections share one vault, one fake agent and a set of helpers, so
+# those are built for any of them (suite_any), and each section holds its own
+# controls only.
+if suite_any runners runners-fence runners-commits runners-history runners-lock runners-signals; then
 #
 # The runners are exercised end to end against a throwaway vault, with a fake
 # `claude` whose behaviour is chosen per test. Every mode is bounded: the one
@@ -5816,6 +5872,37 @@ new_case_state() {
   CASE_STATE="$TMP/state-$1"
   rm -rf "$CASE_STATE"
 }
+GIT_STATE="$RV/.claude/logs/promotion-pass.git-state.txt"
+# The headline over the long-tier notes an exit that puts none of them back
+# names. The create-only controls further down assert on it too.
+CO_LEFT='Long-tier notes that were there before the pass changed during it, and this exit puts none of them back'
+REC="$TMP/record"
+MO_GONE="is not there as a folder, though the runner made it before the pass's snapshot"
+MO_VAULTRES="cannot be resolved (this account cannot enter it, or it is not there), so whether the runner's folder for the pass lies inside it cannot be checked"
+MO_WALKST="which is not an answer, so the folder cannot be shown to lie outside the vault"
+quarantined() {  # quarantined <relative-path> - true when THIS case's quarantine holds it
+  [ -n "$(find "$CASE_STATE/quarantine" -path "*/$1" \( -type f -o -type l \) 2>/dev/null | head -n 1)" ]
+}
+
+# make_runner_vault <dir>: a minimal vault holding the dream runner and its agent.
+make_runner_vault() {
+  rm -rf "$1"
+  mkdir -p "$1/.claude/scripts/lib" "$1/.claude/agents" "$1/20-projects/_logs"
+  cp "$RV/.claude/scripts/dream-pass.sh" "$RV/.claude/scripts/vault-check.sh" "$1/.claude/scripts/"
+  cp "$RV/.claude/scripts/lib/runner-common.sh" "$1/.claude/scripts/lib/"
+  cp "$RV/.claude/agents/dream-agent.md" "$1/.claude/agents/"
+}
+
+# worktree_vault: makes the linked worktree $WT once; true when it is there. The
+# containment and run-lock controls both need it.
+WT="$TMP/worktree-vault"
+worktree_vault() {
+  [ -f "$WT/.git" ] || git -C "$RV" worktree add -q -b wt-vault "$WT" >/dev/null 2>&1
+  [ -f "$WT/.git" ]
+}
+fi  # shared by the runner sections
+
+if suite_section runners; then
 expect_rc "dream-pass: journal written -> OK"                  0   "$(runner dream-pass.sh journal)"
 expect_rc "dream-pass: journal already exists, agent idle -> NO-ARTIFACT" 1 "$(runner dream-pass.sh nothing)"
 expect_rc "dream-pass: agent touches another note -> VIOLATION" 2  "$(runner dream-pass.sh stray)"
@@ -5824,7 +5911,6 @@ expect_rc "dream-pass: hung agent is killed by the watchdog -> TIMEOUT" 124 "$(r
 
 # The agent has no shell, so the runner records the history it reads. Removed
 # first, so a file an earlier run left cannot pass for this run's.
-GIT_STATE="$RV/.claude/logs/promotion-pass.git-state.txt"
 rm -f "$GIT_STATE"
 expect_rc "promotion-pass: summary line, no change -> OK"      0   "$(runner promotion-pass.sh summary)"
 if [ "$RV_GIT" -eq 1 ]; then
@@ -5837,9 +5923,6 @@ if [ "$RV_GIT" -eq 1 ]; then
 fi
 expect_rc "promotion-pass: new long-tier note -> OK"           0   "$(runner promotion-pass.sh promote)"
 expect_rc "promotion-pass: error output only -> NO-ARTIFACT"   1   "$(runner promotion-pass.sh errors)"
-# The headline over the long-tier notes an exit that puts none of them back
-# names. The create-only controls further down assert on it too.
-CO_LEFT='Long-tier notes that were there before the pass changed during it, and this exit puts none of them back'
 expect_rc "promotion-pass: writes CLAUDE.md -> VIOLATION"      2   "$(runner promotion-pass.sh promote-stray)"
 # CLAUDE.md steers every session, so the violation is contained, not just reported.
 # The note it wrote beside CLAUDE.md is new, so the notes a contained pass left
@@ -5861,7 +5944,6 @@ rm -f "$RV/31-standards/new2.md"
 
 printf '\n=== scheduled runners: harness selection ===\n'
 
-REC="$TMP/record"
 rm -f "$REC.argv" "$REC.prompt"
 usage_lines() { cat "$RV/.claude/logs/dream-agent.log" 2>/dev/null | awk '/ USAGE: /{n++} END{print n+0}'; }
 ul_before="$(usage_lines)"
@@ -5987,6 +6069,8 @@ fi
 # only as a link, or not a folder, when the vault's path cannot be written into
 # the file, when a converted path names another folder or file, and when the
 # file does not read back as written.
+fi
+if suite_any runners runners-fence runners-commits runners-history runners-lock runners-signals; then  # the memory override helpers
 MO_SINK='the memory override folder already held a file'
 MO_LINK='the memory override folder is a link, so writes through it would leave the fence'
 MO_NOTDIR='is not a folder, so the memory override folder cannot be made there'
@@ -6088,6 +6172,9 @@ mo_own() {
   case "$d/" in "$1"/*|"$vr"/*) return 1 ;; esac
   is_windows_host || { [ "$m" = drwx------ ] && [ "$f" = -rw------- ]; }
 }
+if is_windows_host; then MO_WANT="$(cygpath -m "$RV")/90-auto-memory/.pass-agent"; else MO_WANT="$RV/90-auto-memory/.pass-agent"; fi
+fi
+if suite_any runners; then
 
 # The settings file comes after the session id and before the tool denials, lies
 # outside the vault in a folder of the runner's own for the pass, and names
@@ -6097,7 +6184,6 @@ mo_own() {
 MO_STATE="${CASE_STATE:-$TMP/state}"
 rm -rf "$RV/90-auto-memory"
 rm -f "$REC.argv" "$MO_CAP.json" "$MO_CAP.where"
-if is_windows_host; then MO_WANT="$(cygpath -m "$RV")/90-auto-memory/.pass-agent"; else MO_WANT="$RV/90-auto-memory/.pass-agent"; fi
 if [ -e "$REC.argv" ] || [ -e "$MO_CAP.json" ] || [ -e "$MO_CAP.where" ]; then
   bad "mem-override-flag: an argv record or settings file copy an earlier run left could not be removed"
 else
@@ -6291,6 +6377,8 @@ fi
 # memory_override is called directly, as the runners call it, with a folder
 # there on every host, because the pass removes its own folder when it ends and
 # only a folder the twin keeps can show the refusal wrote nothing.
+fi
+if suite_any runners runners-commits runners-history; then  # more of the same helpers
 MO_WORK="and the memory override's settings file there can name hooks Claude Code runs"
 # 1.5.0: the same refusals on the runner's own path (runner_folder_checked), in
 # every runner and mode, before the first git call, end with this instead.
@@ -6322,6 +6410,8 @@ mo_direct() {
   ( LC_ALL=C; export LC_ALL; . "$RV/.claude/scripts/lib/runner-common.sh"; AGENT_BIN="$FAKE"
     memory_override "$1" "${CASE_STATE:-$TMP/state}" "$2" "$3" )
 }
+fi
+if suite_any runners; then
 # mo_work_refused <label> <reason> <TMPDIR> - a pass with that TMPDIR refuses with <reason> where
 # mktemp takes TMPDIR, and on every host memory_override with a folder in it does and writes nothing there
 mo_work_refused() {
@@ -6593,7 +6683,6 @@ rm -rf "$MO_COLON" "$TMP/memovr-colon.log" "$RV/90-auto-memory"
 # records what it copies from and to, and the one copy must be from
 # pass-settings.new to pass-settings.json.tmp.<pid>, so a write that moved to
 # another name, or went through a second copy, fails here.
-MO_GONE="is not there as a folder, though the runner made it before the pass's snapshot"
 rm -rf "$TMP/memovr-gone" "$TMP/memovr-gone.log" "$TMP/memovr-cp" "$TMP/memovr-cp.rec" "$RV/90-auto-memory"
 rm -f "${CASE_STATE:-$TMP/state}/pass-settings.json"
 ( umask 077 && mkdir -p "$TMP/memovr-gone" )
@@ -6884,7 +6973,6 @@ fi
 # TMPDIR advice, since TMPDIR is not the cause. Off Windows only: there the
 # vault's cygpath round trip refuses a vault that is not there before the
 # folder's check runs.
-MO_VAULTRES="cannot be resolved (this account cannot enter it, or it is not there), so whether the runner's folder for the pass lies inside it cannot be checked"
 if is_windows_host; then
   skip mem-override-vault-unresolved 'a vault that cannot be resolved: on Windows the cygpath round trip refuses a vault that is not there before the folder check'
 else
@@ -6912,7 +7000,6 @@ fi
 # answer, so memory_override refuses the pass with that status in its line
 # rather than read it as "not under": a stand-in walk that returns 2 must see
 # that refusal, and nothing written.
-MO_WALKST="which is not an answer, so the folder cannot be shown to lie outside the vault"
 rm -rf "$TMP/memovr-ws" "$TMP/memovr-ws.log"
 ( umask 077 && mkdir -p "$TMP/memovr-ws/w" )
 mo_ws="$(cd "$TMP/memovr-ws/w" 2>/dev/null && pwd -P)"
@@ -7618,6 +7705,11 @@ if grep -q 'The promotion bar' "$REC.prompt" 2>/dev/null && grep -q 'PROMOTION-S
 else
   bad "promotion-pass prompt file content is wrong or missing"
 fi
+
+fi  # section runners
+
+if suite_section runners-fence; then
+mkdir -p "$RV/.claude/logs"  # the first pass makes it, and a run can start here
 
 # --- progress watchdog ---
 #
@@ -8812,10 +8904,6 @@ expect_rc "promotion-pass: the summary in another field of the result event -> N
 
 printf '\n=== scheduled runners: containment ===\n'
 
-quarantined() {  # quarantined <relative-path> - true when THIS case's quarantine holds it
-  [ -n "$(find "$CASE_STATE/quarantine" -path "*/$1" \( -type f -o -type l \) 2>/dev/null | head -n 1)" ]
-}
-
 new_case_state plugin
 cp "$RV/.obsidian/community-plugins.json" "$TMP/plugins-before.json"
 expect_rc "planted Obsidian plugin -> VIOLATION" 2 "$(runner dream-pass.sh plugin)"
@@ -9000,8 +9088,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   # A vault that is a linked worktree: its .git is a file, and the hooks git runs
   # live in the common git directory outside the vault. A hook planted there is
   # reported under .git-common/ and never restored by the runner.
-  WT="$TMP/worktree-vault"
-  if git -C "$RV" worktree add -q -b wt-vault "$WT" >/dev/null 2>&1 && [ -f "$WT/.git" ]; then
+  if worktree_vault; then
     new_case_state worktree-ok
     expect_rc "worktree vault: journal written -> OK" 0 "$(RUNNER_VAULT="$WT" runner dream-pass.sh journal)"
     new_case_state worktree-hook
@@ -10162,6 +10249,8 @@ else
 fi
 rm -rf "$TMP/refs" "$WTV"
 
+fi
+if suite_any runners-fence runners-lock runners-signals; then  # PATH shims
 # PATH shims that break one tool in one way, so a failure the runner must handle
 # can be produced on every platform without root or a full disk.
 SHIM="$TMP/shims"
@@ -10174,6 +10263,8 @@ printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *runner-tripwire*) exit 1 ;; e
 printf '#!/bin/sh\nif [ "$1" = -cf ] && [ "$3" = -T ]; then\n  sed %s "$4" > "$4.short"\n  exec "%s" -cf "$2" -T "$4.short"\nfi\nexec "%s" "$@"\n' "'\$d'" "$REAL_TAR" "$REAL_TAR" > "$SHIM/tar-create/tar"
 printf '#!/bin/sh\ncase "$1" in -xf) exit 2 ;; esac\nexec "%s" "$@"\n' "$REAL_TAR" > "$SHIM/tar-extract/tar"
 chmod +x "$SHIM/cp-tripwire/cp" "$SHIM/tar-create/tar" "$SHIM/tar-extract/tar"
+fi
+if suite_any runners-fence; then
 
 # A backup that does not hold every steering file cannot undo a planted one, so
 # the runner refuses before the agent starts.
@@ -10243,6 +10334,11 @@ new_case_state marker-live-pid
 printf 'runner=promotion-pass\npid=%s\nstarted=now\n' "$$" > "$RV/.claude/logs/runner-inflight"
 expect_rc "a marker whose pid is alive, found under the run lock -> TRIPWIRE" 78 "$(runner dream-pass.sh journal)"
 tripwire_clear
+
+fi  # section runners-fence
+
+if suite_section runners-commits; then
+mkdir -p "$RV/.claude/logs"  # the first pass makes it, and a run can start here
 
 # --- runner commits ---
 #
@@ -10323,15 +10419,6 @@ else
   bad "vault-check on named notes -- one: rc $vca_one_rc, three: rc $vca_three_rc, missing: rc $vca_gone_rc $(printf '%s' "$vca_gone" | tr '\n' '|')"
 fi
 rm -rf "$VCA"
-
-# make_runner_vault <dir>: a minimal vault holding the dream runner and its agent.
-make_runner_vault() {
-  rm -rf "$1"
-  mkdir -p "$1/.claude/scripts/lib" "$1/.claude/agents" "$1/20-projects/_logs"
-  cp "$RV/.claude/scripts/dream-pass.sh" "$RV/.claude/scripts/vault-check.sh" "$1/.claude/scripts/"
-  cp "$RV/.claude/scripts/lib/runner-common.sh" "$1/.claude/scripts/lib/"
-  cp "$RV/.claude/agents/dream-agent.md" "$1/.claude/agents/"
-}
 
 # A vault that is not a git repository still passes, and the log says nothing
 # was committed.
@@ -11158,6 +11245,8 @@ rm -rf "$RLV" "$RLV.snap" "$RLV.state" "$RLV.log" "$RLV.hooks"
 # override, as in 1.4.0. Under the runners' LC_ALL=C, cygpath cut the path at
 # the U+F022 or the U+F009 (1.4.1 before its fix), so each Windows twin first
 # shows that would happen on this host. A backslash is a separator there.
+fi
+if suite_any runners-commits runners-history; then  # mo_accepts and the paths it expects
 MO_TM="$TMP"
 is_windows_host && MO_TM="$(cygpath -m "$TMP")"
 # The settings file is named by its folder's resolved path (pwd -P), so where
@@ -11188,6 +11277,8 @@ mo_accepts() {
     bad "$label -- expected exit 0 and the override naming $w/90-auto-memory/.pass-agent; got exit $rc, --settings ${arg:-none} (under ${t:-any folder}: $under, the runner's own folder: $own), file: $(cat "$MO_CAP.json" 2>/dev/null)"
   fi
 }
+fi
+if suite_any runners-commits; then
 # mo_ascii_tmp - true when the temp folder's path, as this suite converts it and
 # as it resolves, is printable ASCII, so the only other bytes in an expected
 # value are the suite's. A temp folder under a non-ASCII profile fails it, with
@@ -14549,6 +14640,11 @@ else
   done
   CASE_STATE="$TMP/state-memovr-utf8"
 fi
+fi  # section runners-commits
+
+if suite_section runners-history; then
+mkdir -p "$RV/.claude/logs"  # the first pass makes it, and a run can start here
+
 # A path outside printable ASCII is checked with iconv, so without it the pass
 # refuses rather than skipping the check. A stand-in iconv that fails and prints
 # nothing, as a missing one would, is first on PATH, and the vault's path holds
@@ -16534,6 +16630,11 @@ else
   skip runner-commits 'runner commits: git is unavailable or the test vault could not be committed'
 fi
 
+fi  # section runners-history
+
+if suite_section runners-lock; then
+mkdir -p "$RV/.claude/logs"  # the first pass makes it, and a run can start here
+
 # --- run lock ---
 #
 # One pass at a time per vault. The lock lives in the state directory, outside
@@ -17195,7 +17296,7 @@ if [ "$RV_GIT" -eq 1 ]; then
   rm -f "$RV/.git/index.lock"
 
   # A linked worktree keeps its index.lock in its own git directory.
-  if [ -f "${WT:-}/.git" ]; then
+  if worktree_vault; then
     wt_gitdir="$(git -C "$WT" rev-parse --git-dir 2>/dev/null)"
     new_case_state lock-index-worktree
     : > "$wt_gitdir/index.lock"
@@ -17223,6 +17324,11 @@ tripwire_clear
 
 kill "$holder_pid" "$reuse_pid" 2>/dev/null
 wait "$holder_pid" "$reuse_pid" 2>/dev/null
+
+fi  # section runners-lock
+
+if suite_section runners-signals; then
+mkdir -p "$RV/.claude/logs"  # the first pass makes it, and a run can start here
 
 printf '\n=== scheduled runners: markers, signals and the state directory ===\n'
 
@@ -18448,10 +18554,10 @@ else
   bad "the USAGE line is wrong --$ul_bad"
 fi
 
-fi  # section runners
+fi  # section runners-signals
 
 # ------------------------------------------------------- vault-retention.sh --
-if suite_section retention; then
+if suite_any retention retention-recovery; then
 #
 # The retention mover archives old dream journals and compaction stubs into
 # 99-archive/ with one commit. Every vault here is a throwaway git repository.
@@ -18657,6 +18763,12 @@ ret_copy() {  # ret_copy <name> - prints the path of a fresh copy of the base va
   cp -R "$RETB" "$RET/$1"
   printf '%s\n' "$RET/$1"
 }
+re_log1() {  # re_log1 <vault> - the run's log on one line, cut for a FAIL message
+  tr '\n' '|' < "$(ret_log "$1")" 2>/dev/null | cut -c1-500
+}
+fi  # shared by the retention sections
+
+if suite_section retention; then
 
 if [ "$RET_OK" -ne 1 ]; then
   bad "the retention base vault could not be built, so no retention control ran"
@@ -19603,6 +19715,9 @@ else
   bad "the re-created stub was misjudged --$res_bad log: [$(tr '\n' '|' < "$(ret_log "$RE_S")" 2>/dev/null | cut -c1-900)]"
 fi
 
+fi  # RET_OK
+fi
+if suite_any retention retention-recovery && [ "$RET_OK" -eq 1 ]; then  # the moves fixture
 # --- failures while moving and committing ---
 # A base with one journal ready to move. Each case copies it and runs with a git
 # that fails in one chosen way.
@@ -19949,6 +20064,8 @@ ret_case_check() {  # ret_case_check <vault> moved|stayed - both journals where 
   "$f" "$v" "$RE_J1" && "$f" "$v" "$RE_J2" && ret_clean "$v" && [ ! -e "$v.state/retention-inflight" ] \
     && [ -z "$(git -C "$v" status --porcelain --untracked-files=all -- 20-projects 99-archive)" ]
 }
+fi
+if suite_any retention && [ "$RET_OK" -eq 1 ]; then
 re_bad=''
 for re_case in "mv-fail:3:stayed" "mv-then-fail:3:stayed" "lock-first-mv:0:moved" "commit-fail:4:stayed" \
                "commit-then-fail:0:moved" "commit-sync-first:0:moved"; do
@@ -19999,9 +20116,6 @@ fi
 # failed there for that reason. The rest guard a new path that 1.7.0 never had,
 # such as the no-empty-commit and landed-then-failed cases, and passed on it.
 re_h0="$(git -C "$RE0" rev-parse HEAD 2>/dev/null)"
-re_log1() {  # re_log1 <vault> - the run's log on one line, cut for a FAIL message
-  tr '\n' '|' < "$(ret_log "$1")" 2>/dev/null | cut -c1-500
-}
 re_in_head() {  # re_in_head <vault> <path> - true when HEAD holds the path
   git -C "$1" cat-file -e "HEAD:$2" 2>/dev/null
 }
@@ -20416,6 +20530,13 @@ if [ -z "$c2_bad" ]; then
 else
   bad "a failed check with a HEAD moved elsewhere was not put back --$c2_bad log: [$(re_log1 "$c2_v")]"
 fi
+
+fi  # section retention
+
+if suite_section retention-recovery; then
+if [ "$RET_OK" -ne 1 ]; then
+  bad "the retention base vault could not be built, so no recovery control ran"
+else
 
 # Signing. commit-tree never reads commit.gpgsign (measured on git 2.56), so a
 # vault that signs every commit would have had unsigned archiving commits.
@@ -22168,7 +22289,7 @@ fi
 
 fi
 
-fi  # section retention
+fi  # section retention-recovery
 
 # ------------------------------------ source: collating ranges in patterns --
 if suite_section collation; then
@@ -27514,10 +27635,34 @@ sf_have="$(sf_guards "$SUITE_SELF")"
 sf_copy="$TMP/sf-renamed.sh"
 LC_ALL=C sed 's/^if suite_section skills; then$/if suite_section skillz; then/' "$SUITE_SELF" > "$sf_copy"
 sf_flip="$(sf_guards "$sf_copy")"
+# However many parts RUN_TESTS_SHARD asks for, they hold each section once: a
+# section in no part would run nowhere, with every part green. A list that lost
+# a section must be seen to differ, and an impossible part is refused with 64.
+sf_sorted() { tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '; }  # one name per line in, no line dropped or merged
+sf_parts=''
+sf_all="$(printf '%s\n' "$SUITE_SECTIONS" | sf_sorted)"
+for sf_n in 1 2 7 "$(printf '%s\n' "$SUITE_SECTIONS" | wc -w | tr -d ' ')"; do
+  sf_i=1
+  sf_got=''
+  while [ "$sf_i" -le "$sf_n" ]; do
+    sf_part="$(suite_shard "$sf_i" "$sf_n")"
+    [ -n "$sf_part" ] || sf_parts="$sf_parts empty-part:$sf_i/$sf_n"
+    sf_got="${sf_got:+$sf_got }$sf_part"
+    sf_i=$((sf_i + 1))
+  done
+  [ "$(printf '%s\n' "$sf_got" | sf_sorted)" = "$sf_all" ] || sf_parts="$sf_parts of-$sf_n:[$sf_got]"
+  [ "$(printf '%s\n' "${sf_got% *}" | sf_sorted)" != "$sf_all" ] || sf_parts="$sf_parts a-lost-section-went-unseen"
+done
+for sf_n in 0/7 8/7 7 1/99 x/7; do
+  env -u RUN_TESTS_REQUIRED RUN_TESTS_NESTED=1 RUN_TESTS_ONLY= RUN_TESTS_SHARD="$sf_n" "$BASH" "$SUITE_SELF" >/dev/null 2>&1
+  [ "$?" -eq 64 ] || sf_parts="$sf_parts $sf_n:not-refused"
+done
 if [ -z "$sf_list" ] || [ "$sf_flip" = "$sf_have" ]; then
   bad "suite-filter fixture: the section list could not be read, or renaming the skills guard in a copy changed nothing (list='$sf_list')"
-elif [ "$sf_have" = "$sf_list" ]; then
+elif [ "$sf_have" = "$sf_list" ] && [ -z "$sf_parts" ]; then
   ok "every section in SUITE_SECTIONS has a guard in the suite, in the same order, and a renamed guard is seen as a disagreement"
+elif [ -n "$sf_parts" ]; then
+  bad "the parts RUN_TESTS_SHARD runs do not hold every section exactly once --$sf_parts"
 else
   bad "SUITE_SECTIONS and the suite's guards disagree -- list: $sf_list -- guards: $sf_have"
 fi
@@ -27726,8 +27871,8 @@ elif echo x | grep -qP x 2>/dev/null; then
 else
   printf '  MISSING  perl and grep -P -- the invisible-character scan CANNOT RUN and will say so.\n'
 fi
-if [ -n "$RUN_TESTS_ONLY" ] && [ "$RUN_TESTS_ONLY" != pi ] && [ "$RUN_TESTS_ONLY" != omp ]; then
-  printf '  -        node    %s; the Pi and omp sections did not run under RUN_TESTS_ONLY\n' "${pi_node_version:-not found}"
+if ! suite_any pi omp; then
+  printf '  -        node    %s; this run did not cover the Pi and omp sections\n' "${pi_node_version:-not found}"
 elif [ "${pi_node_major:-0}" -ge 18 ] 2>/dev/null; then
   printf '  present  node    %s (the Pi extension checks)\n' "$pi_node_version"
 else
@@ -27735,6 +27880,7 @@ else
 fi
 
 printf '\n=== the suite itself (missing commands) ===\n'
+pass_before_closing=$pass
 if [ -n "${BASH_VERSINFO:-}" ] && [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
   ( vault_suite_missing_command_probe ) 2>/dev/null
   if grep -qx 'vault_suite_missing_command_probe' "$NOT_FOUND"; then
@@ -27758,12 +27904,20 @@ else
   ok "no stopped fake pass was reported KILL_FAILED"
 fi
 
+# The two checks above run in every part of a sharded run. Counted here, so the
+# parts can be added up without counting them more than once.
+closing=$((pass - pass_before_closing))
+
 # A platform-gated control that skipped proves nothing on that platform. CI
 # names, per operating system, the controls that must have run there, in
 # RUN_TESTS_REQUIRED, and any of them that did not run fails the suite.
 for req in ${RUN_TESTS_REQUIRED:-}; do
   if grep -qx -- "$req" "$RAN_CONTROLS" 2>/dev/null; then
     ok "required control $req ran on this platform"
+  elif [ -n "$SUITE_SHARD" ] && ! grep -q "^$req " "$SKIPPED_CONTROLS" 2>/dev/null; then
+    # In another part, or nowhere. This part cannot tell, so it says so and
+    # whoever adds the parts up must find the id in one of them, as ci.yml does.
+    printf '  LEFT  required control %s did not run in this part (not counted)\n' "$req"
   else
     bad "required control $req did not run on this platform -- skipped: $(grep "^$req " "$SKIPPED_CONTROLS" 2>/dev/null | cut -d' ' -f2- | head -n 1)"
   fi
@@ -27771,12 +27925,16 @@ done
 
 # A RUN_TESTS_ONLY run proves it reached the section it named; one that ran
 # no section would otherwise end green on the closing checks alone.
-if [ -n "$RUN_TESTS_ONLY" ] && [ "$SUITE_SECTION_RAN" != "$RUN_TESTS_ONLY" ]; then
+if [ -n "$RUN_TESTS_ONLY" ] && [ "$SUITE_SECTIONS_RAN" != "$RUN_TESTS_ONLY" ]; then
   bad "RUN_TESTS_ONLY=$RUN_TESTS_ONLY reached no section of this suite, so nothing in it was tested"
+elif [ "$SUITE_SECTIONS_RAN" != "$SUITE_RUN" ]; then
+  bad "this run was to cover the sections [$SUITE_RUN] and reached [$SUITE_SECTIONS_RAN]"
 fi
 
 if [ -n "$RUN_TESTS_ONLY" ]; then
   printf '\n=== %s passed, %s failed (section %s only) ===\n' "$pass" "$fail" "$RUN_TESTS_ONLY"
+elif [ -n "$SUITE_SHARD" ]; then
+  printf '\n=== %s passed, %s failed (part %s, %s of them closing checks every part runs) ===\n' "$pass" "$fail" "$SUITE_SHARD" "$closing"
 else
   printf '\n=== %s passed, %s failed ===\n' "$pass" "$fail"
 fi

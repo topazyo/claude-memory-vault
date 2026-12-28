@@ -58,15 +58,13 @@ jobs:
     # 120 still catches a hung step in two hours rather than six, and on Windows
     # leaves about fifty minutes over the slowest finished run.
     #
-    # 180 on Windows since 1.12.1, measured: over the last 32 runs its finished
-    # jobs took 67 to 114 minutes, and one was cancelled at 120 with no control
-    # failed. 180 leaves 66 minutes over the slowest finished run. Linux and
-    # macOS keep 120.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 120 }}
+    # Windows had 180 in 1.12.1 and 1.12.2, when its one job took 81 to 118
+    # minutes. Since 1.13.0 it runs in parts, in the windows-suite job below.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -165,6 +163,121 @@ jobs:
       # shipped tree to them: a template note a vault copies must not teach a
       # shape the checker refuses. (1.7.0-1.7.9 grepped for WARNING lines here,
       # which changed neither the count nor the exit code then.)
+      - name: Frontmatter invariants
+        shell: bash
+        run: |
+          rc=0
+          out="$(bash .claude/scripts/vault-check.sh)" || rc=$?
+          printf '%s\n' "$out"
+          [ "$rc" -eq 0 ] || exit "$rc"
+
+  # The Windows suite, in parts on separate runners. Process start-up is about
+  # seven times slower there than on Linux and the suite is little else, so one
+  # job took 81 to 118 minutes, measured in December 2026. The parts are whole
+  # sections, and run-tests.sh decides which (RUN_TESTS_SHARD), so a section
+  # added later lands in a part without an edit here. To change how many there
+  # are, change the list and the outputs together: a part with no output fails
+  # the windows-latest job.
+  windows-suite:
+    name: windows-latest, suite part ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7]
+    outputs:
+      part1: ${{ steps.suite.outputs.part1 }}
+      part2: ${{ steps.suite.outputs.part2 }}
+      part3: ${{ steps.suite.outputs.part3 }}
+      part4: ${{ steps.suite.outputs.part4 }}
+      part5: ${{ steps.suite.outputs.part5 }}
+      part6: ${{ steps.suite.outputs.part6 }}
+      part7: ${{ steps.suite.outputs.part7 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # As in the checks job above, whose comments give the reasons.
+      - name: Report the environment
+        shell: bash
+        run: |
+          echo "bash:  $BASH_VERSION"
+          echo "uname: $(uname -s)"
+          echo "locale:"
+          locale 2>&1 | sed 's/^/  /' || echo "  locale: MISSING"
+          echo "awk version:"
+          awk --version 2>&1 | head -n 1 | sed 's/^/  /' || echo "  unknown"
+          for t in jq perl awk sed find date; do
+            printf '%-6s %s\n' "$t" "$(command -v "$t" || echo MISSING)"
+          done
+          echo "node:  $(node --version 2>/dev/null || echo MISSING)"
+
+      - name: Control suite, one part
+        id: suite
+        shell: bash
+        env:
+          # <i>/<n>, n being the number of jobs in this matrix.
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          TEMPLATE_REPO: ${{ github.repository_id == '1368450026' }}
+        # The required ids are dropped outside this repository, and held
+        # non-empty here, for the reasons the Control suite step above gives.
+        run: |
+          if [ "$TEMPLATE_REPO" = true ]; then
+            RUN_TESTS_REQUIRED="$(awk -v want=windows -f .github/workflows/required-controls.awk .github/workflows/required-controls.txt)" \
+              || { echo "::error title=The required controls could not be read::required-controls.awk refused required-controls.txt for windows; the line above says why."; exit 1; }
+            export RUN_TESTS_REQUIRED
+            [ -n "${RUN_TESTS_REQUIRED:-}" ] || { echo "::error title=No required controls::RUN_TESTS_REQUIRED is empty in the template repository, so no control would be held to running."; exit 1; }
+            export VAULT_TEMPLATE_MAINTAINER=1
+          else
+            unset RUN_TESTS_REQUIRED
+            echo "::notice title=Required controls dropped::not the template repository, so the ids frozen in required-controls.txt are not enforced"
+          fi
+          # A part prints LEFT for a required id it did not run, so what it did
+          # run goes to the windows-latest job, which adds the parts up.
+          log="$RUNNER_TEMP/suite-part.log"
+          RUN_TESTS_SHARD="$PART" bash .claude/scripts/run-tests.sh | tee "$log"
+          awk -v part="$PART" '
+            /^run-tests: RUN_TESTS_SHARD=/ { sub(/^.*one part of the suite: /, ""); gsub(/ /, ","); sections = $0 }
+            /^  PASS  required control .* ran on this platform$/ { ids = ids " " $4 }
+            /^=== [0-9]+ passed, 0 failed \(part / { passed = $2; closing = $8 }
+            END { split(part, p, "/"); print "part" p[1] "=" part, passed, closing, sections ids }' "$log" >> "$GITHUB_OUTPUT"
+
+  # The required check for Windows. It passes only when every part passed, the
+  # parts together ran every section once, and every control Windows requires
+  # ran in one of them. always(), because a job skipped over a failed part
+  # would count as a passed check.
+  windows:
+    name: windows-latest
+    needs: windows-suite
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Every part of the control suite passed
+        shell: bash
+        env:
+          RESULT: ${{ needs.windows-suite.result }}
+          PARTS: ${{ join(needs.windows-suite.outputs.*, '|') }}
+          TEMPLATE_REPO: ${{ github.repository_id == '1368450026' }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error title=A part of the Windows suite did not pass::The windows-suite jobs ended as $RESULT; open the part that failed."; exit 1; }
+          required=
+          if [ "$TEMPLATE_REPO" = true ]; then
+            required="$(awk -v want=windows -f .github/workflows/required-controls.awk .github/workflows/required-controls.txt)" && [ -n "$required" ] \
+              || { echo "::error title=The required controls could not be read::required-controls.txt gave no id for windows."; exit 1; }
+          fi
+          sections="$(sed -n "s/^SUITE_SECTIONS='\([^']*\)'\$/\1/p" .claude/scripts/run-tests.sh)"
+          add_up() { REQUIRED="$required" SECTIONS="$sections" awk -f .github/workflows/suite-parts.awk; }
+          printf '%s\n' "$PARTS" | tr '|' '\n' | add_up
+          # The same parts with one left out must not add up, or the line above
+          # would prove nothing.
+          if printf '%s\n' "${PARTS#*|}" | tr '|' '\n' | add_up >/dev/null; then
+            echo "::error title=The parts are not checked::suite-parts.awk accepted the parts with one left out."
+            exit 1
+          fi
+
       - name: Frontmatter invariants
         shell: bash
         run: |
